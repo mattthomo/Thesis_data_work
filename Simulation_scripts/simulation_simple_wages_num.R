@@ -1,21 +1,24 @@
-# This script houses the simulation code for the full sample without controls, using the optimisation method found in the simulation_simple_black_males.R
+# This script houses the simulation code including numeracy scores for wages and the full sample without controls, using the optimisation method found in the simulation_simple_black_males.R
 
 
 ### Simulation function ####
 
 
-sim_function_reg <- function(par, n, target_coefs, weights){
+sim_function_reg_num_wages <- function(par, n, target_coefs, weights){
 
 
     params <- c(
         beta_0_educ   = par[1],
         alpha_educ    = par[2],
-        beta_0_income = par[3],
-        gamma_income  = par[4],
-        alpha_income  = par[5],
-        u_consc       = par[6],
-        u_educ        = par[7],
-        u_income      = par[8]
+        theta_educ    = par[3],
+        beta_0_wages  = par[4],
+        gamma_wages   = par[5],
+        alpha_wages   = par[6],
+        theta_wages   = par[7],
+        u_consc       = par[8],
+        u_educ        = par[9],
+        u_wages       = par[10],
+        u_num         = par[11]
     )
 
 
@@ -28,10 +31,9 @@ sim_function_reg <- function(par, n, target_coefs, weights){
 
     #### Variables #####
 
-    # educ <- rnorm(n = 100, mean = 10, sd = 1)
-
     consc <- rnorm(n, mean = 0, sd = 1)
 
+    num <- rnorm(n, mean = 0, sd = 1) # make numeracy score variable
 
 
     ##### Parameters ####
@@ -42,44 +44,55 @@ sim_function_reg <- function(par, n, target_coefs, weights){
 
     e_consc  <- rnorm(n, mean = 0, sd = exp(params["u_consc"]))
     e_educ   <- rnorm(n, mean = 0, sd = exp(params["u_educ"]))
-    e_income <- rnorm(n, mean = 0, sd = exp(params["u_income"]))
+    e_wages <- rnorm(n, mean = 0, sd = exp(params["u_wages"]))
+    e_num    <- rnorm(n, mean = 0, sd = exp(params["u_num"]))
 
     consc_measure <-
         consc +
         e_consc # Conscientiousness equation
 
+    num_measure <-
+        num +
+        e_num # Numeracy score equation
+
     educ   <-
         as.numeric(params["beta_0_educ"]) +
         as.numeric(params["alpha_educ"]) * consc_measure +
+        as.numeric(params["theta_educ"]) * num_measure +
         e_educ
 
-    income <-
-        as.numeric(params["beta_0_income"]) +
-        as.numeric(params["gamma_income"]) * educ +
-        as.numeric(params["alpha_income"]) * consc_measure +
-        e_income
+    log_wages <-
+        as.numeric(params["beta_0_wages"]) +
+        as.numeric(params["gamma_wages"]) * educ +
+        as.numeric(params["alpha_wages"]) * consc_measure +
+        as.numeric(params["theta_wages"]) * num_measure +
+        e_wages
 
 
     sim_df <- data.frame(
         consc        = consc,
         consc_meas   = consc_measure,
         educ         = educ,
-        income       = income
+        log_wages    = log_wages,
+        num          = num,
+        num_meas     = num_measure
     )
 
     moments_df <- data.frame(
-        mean_loginc = mean(sim_df$income),
-        sd_loginc = sd(sim_df$income),
+        mean_log_wages = mean(sim_df$log_wages),
+        sd_log_wages = sd(sim_df$log_wages),
         mean_educ = mean(sim_df$educ),
         sd_educ = sd(sim_df$educ),
         mean_consc = mean(sim_df$consc_meas),
-        sd_consc = sd(sim_df$consc_meas)
+        sd_consc = sd(sim_df$consc_meas),
+        mean_num = mean(sim_df$num_meas),
+        sd_num = sd(sim_df$num_meas)
     )
 
-    lm1 <- lm(educ ~ consc_measure,
+    lm1 <- lm(educ ~ consc_measure + num_measure,
               data = sim_df)
 
-    lm2 <- lm(income ~ educ + consc_measure,
+    lm2 <- lm(log_wages ~ educ + consc_measure + num_measure,
               data = sim_df)
 
     lm1_summary <- summary(lm1)
@@ -90,7 +103,8 @@ sim_function_reg <- function(par, n, target_coefs, weights){
     reg_results1 <- as.data.frame(lm1$coefficients) %>%
         pivot_wider(names_from = "lm1$coefficients", values_from = "lm1$coefficients") %>%
         rename("educ_reg_Intercept" = 1,
-               "educ_reg_Conscientiousness" = 2) %>%
+               "educ_reg_Conscientiousness" = 2,
+               "educ_reg_Numeracy" = 3) %>%
         mutate(educ_reg_r_squared = lm1_summary$r.squared)
 
     reg_results2 <- as.data.frame(lm2$coefficients) %>%
@@ -98,7 +112,8 @@ sim_function_reg <- function(par, n, target_coefs, weights){
                     values_from = "lm2$coefficients") %>%
         rename("inc_reg_intercept" = 1,
                "inc_reg_educ" = 2,
-               "inc_reg_consc" = 3) %>%
+               "inc_reg_consc" = 3,
+               "inc_reg_num" = 4) %>%
         mutate(inc_reg_r_squared = lm2_summary$r.squared)
 
     sim_results <-
@@ -108,7 +123,7 @@ sim_function_reg <- function(par, n, target_coefs, weights){
         bind_cols(sim_results)
 
 
-    observed_moments_df <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/observed_tab.rds')
+    observed_moments_df <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/observed_tab_num_wages.rds')
 
     loss_df <- comparison_df %>%
         bind_rows(observed_moments_df) %>%
@@ -136,24 +151,28 @@ sim_function_reg <- function(par, n, target_coefs, weights){
 
 weights_vec <- c(
     # distributional moments - use inverse variance (1/sd^2)
-    mean_loginc  = 1 / sd(test_ols$l_total_inc, na.rm = T)^2,
-    sd_loginc    = 1 / (sd(test_ols$l_total_inc, na.rm = T)^2 / (2 * nrow(test_ols))),
-    mean_educ    = 1 / sd(test_ols$w4_best_edu, na.rm = T)^2,
-    sd_educ      = 1 / (sd(test_ols$w4_best_edu, na.rm = T)^2 / (2 * nrow(test_ols))),
-    mean_consc   = 1 / sd(test_ols$consc_flipped, na.rm = T)^2,
-    sd_consc     = 1 / (sd(test_ols$consc_flipped, na.rm = T)^2 / (2 * nrow(test_ols))),
+    mean_log_wages  = 1 / sd(test_ols_numeracy$l_w4_wages, na.rm = T)^2,
+    sd_log_wages    = 1 / (sd(test_ols_numeracy$l_w4_wages, na.rm = T)^2 / (2 * nrow(test_ols_numeracy))),
+    mean_educ    = 1 / sd(test_ols_numeracy$w4_best_edu, na.rm = T)^2,
+    sd_educ      = 1 / (sd(test_ols_numeracy$w4_best_edu, na.rm = T)^2 / (2 * nrow(test_ols_numeracy))),
+    mean_consc   = 1 / sd(test_ols_numeracy$consc_flipped, na.rm = T)^2,
+    sd_consc     = 1 / (sd(test_ols_numeracy$consc_flipped, na.rm = T)^2 / (2 * nrow(test_ols_numeracy))),
+    mean_num     = 1 / sd(test_ols_numeracy$numeracy_score, na.rm = T)^2,
+    sd_num       = 1 / (sd(test_ols_numeracy$numeracy_score, na.rm = T)^2 / (2 * nrow(test_ols_numeracy))),
 
-    # regression coefficients - use inverse SE^2 from observed models
-    educ_reg_Intercept         = 1 / summary(educ_ols_simp)$coefficients["(Intercept)", "Std. Error"]^2,
-    educ_reg_Conscientiousness = 1 / summary(educ_ols_simp)$coefficients["consc_flipped", "Std. Error"]^2,
+    # education regression coefficients - use inverse SE^2 from observed models
+    educ_reg_Intercept         = 1 / summary(educ_ols_simp_num)$coefficients["(Intercept)", "Std. Error"]^2,
+    educ_reg_Conscientiousness = 1 / summary(educ_ols_simp_num)$coefficients["consc_flipped", "Std. Error"]^2,
+    educ_reg_Numeracy          = 1 / summary(educ_ols_simp_num)$coefficients["numeracy_score", "Std. Error"]^2,
 
     # r squared - assign low weight since it's a fit statistic not a moment
     educ_reg_r_squared = 0.1,
 
     # income regression coefficients
-    inc_reg_intercept = 1 / summary(sim_ols)$coefficients["(Intercept)", "Std. Error"]^2,
-    inc_reg_educ      = 1 / summary(sim_ols)$coefficients["w4_best_edu",  "Std. Error"]^2,
-    inc_reg_consc     = 1 / summary(sim_ols)$coefficients["consc_flipped","Std. Error"]^2,
+    inc_reg_intercept = 1 / summary(sim_ols_num_wages)$coefficients["(Intercept)", "Std. Error"]^2,
+    inc_reg_educ      = 1 / summary(sim_ols_num_wages)$coefficients["w4_best_edu",  "Std. Error"]^2,
+    inc_reg_consc     = 1 / summary(sim_ols_num_wages)$coefficients["consc_flipped","Std. Error"]^2,
+    inc_reg_num       = 1 / summary(sim_ols_num_wages)$coefficients["numeracy_score","Std. Error"]^2,
 
     # r squared - low weight
     inc_reg_r_squared = 0.1
@@ -167,12 +186,15 @@ weights_vec <- weights_vec / sum(weights_vec)
 par_set_simple <- makeParamSet(
     makeNumericParam("beta_0_educ",   lower = 0,  upper = 20),
     makeNumericParam("alpha_educ",    lower = -10,  upper = 10),
-    makeNumericParam("beta_0_income", lower = 0,  upper = 20),
-    makeNumericParam("gamma_income",  lower = -10,  upper = 10),
-    makeNumericParam("alpha_income",  lower = -10,  upper = 10),
+    makeNumericParam("theta_educ",    lower = -10,  upper = 10),
+    makeNumericParam("beta_0_wages", lower = 0,  upper = 20),
+    makeNumericParam("gamma_wages",  lower = -10,  upper = 10),
+    makeNumericParam("alpha_wages",  lower = -10,  upper = 10),
+    makeNumericParam("theta_wages",  lower = -10,  upper = 10),
     makeNumericParam("u_consc",       lower = -5,   upper = 5),
     makeNumericParam("u_educ",        lower = -5,   upper = 5),
-    makeNumericParam("u_income",      lower = -5,   upper = 5)
+    makeNumericParam("u_wages",      lower = -5,   upper = 5),
+    makeNumericParam("u_num",         lower = -5,   upper = 5)
 )
 
 ### Wrap objective function ####
@@ -185,9 +207,9 @@ obj_fun <- makeSingleObjectiveFunction(
         x <- as.numeric(x)
 
 
-        sim_function_reg(par = x, n = 100000,
-                         target_coefs = target_values_simple,
-                         weights = weights_vec)
+        sim_function_reg_num_wages(par = x, n = 100000,
+                             target_coefs = target_values_simple_num_wages,
+                             weights = weights_vec)
     },
     par.set = par_set_simple,
     minimize = TRUE
@@ -205,12 +227,15 @@ mbo_ctrl <- setMBOControlTermination(mbo_ctrl, iters = 1000, max.evals = 1000L) 
 init_par <- c(
     12,       # beta_0_educ
     0.5,      # alpha_educ
-    5,       # beta_0_income
-    0.3,      # gamma_income
-    0.2,      # alpha_income
+    0.5,      # theta_educ
+    5,        # beta_0_wages
+    0.3,      # gamma_wages
+    0.2,      # alpha_wages
+    0.2,      # theta_wages
     log(1),   # u_consc SD (exp(0) = 1)
     log(1),   # u_educ SD
-    log(1)    # u_income SD
+    log(1),   # u_wages SD
+    log(1)    # u_num SD
 )
 
 random_design <- generateRandomDesign(n = 100, par.set = par_set_simple)
@@ -219,10 +244,10 @@ design_mat <- rbind(init_par, random_design)
 
 # create y values to add to design mat
 y_vals <- apply(design_mat, 1, function(row) {
-    sim_function_reg(
+    sim_function_reg_num_wages(
         par          = as.numeric(row),
         n            = 100000,
-        target_coefs = target_values_simple,
+        target_coefs = target_values_simple_num_wages,
         weights      = weights_vec
     )
 })
@@ -236,8 +261,8 @@ design_mat$y <- y_vals
 parallelStartSocket(cpus = parallel::detectCores() - 1)
 
 parallelExport(
-    "sim_function_reg",
-    "target_values_simple",
+    "sim_function_reg_num_wages",
+    "target_values_simple_num_wages",
     "weights_vec"
 )
 
@@ -245,37 +270,14 @@ parallelExport(
 parallelLibrary("tidyverse")
 parallelLibrary("mlrMBO")
 
-set.seed(427292, "L'Ecuyer")
-result <- mbo(
-    fun     = obj_fun,
-    design  = design_mat,
-    control = mbo_ctrl,
-    show.info = TRUE
-)
-
-parallelStop()
-
-# extract results
-result$x        # optimal parameter values
-result$y        # final loss value
-
-
-opdf <- as.data.frame(result$opt.path) %>%
-    arrange(y)
-
-# full history
-plot(opdf$dob, opdf$y)
-
-# This result once again showed that while the optimisation code was run, the optimal values were still the initial parameters provided
-# This prompts the use of the local optimiser to be input as the initial parameters in the global optimising function
 
 optim_result <- optim(
     par     = init_par,  # rough starting guess
     fn      = function(par) {
-        sim_function_reg(
+        sim_function_reg_num_wages(
             par          = par,
             n            = 10000,
-            target_coefs = target_values_simple,
+            target_coefs = target_values_simple_num_wages,
             weights      = weights_vec
         )
     },
@@ -291,10 +293,10 @@ design_mat <- rbind(optim_init_par, random_design)
 
 # create y values to add to design mat
 y_vals <- apply(design_mat, 1, function(row) {
-    sim_function_reg(
+    sim_function_reg_num_wages(
         par          = as.numeric(row),
         n            = 100000,
-        target_coefs = target_values_simple,
+        target_coefs = target_values_simple_num,
         weights      = weights_vec
     )
 })
@@ -308,8 +310,8 @@ design_mat$y <- y_vals
 parallelStartSocket(cpus = parallel::detectCores() - 1)
 
 parallelExport(
-    "sim_function_reg",
-    "target_values_simple",
+    "sim_function_reg_num_wages",
+    "target_values_simple_num_wages",
     "weights_vec"
 )
 
@@ -338,47 +340,49 @@ opdf <- as.data.frame(result$opt.path) %>%
 # full history
 plot(opdf$dob, opdf$y)
 
-mbo_results_simple <- as.data.frame(result$x) %>%
+mbo_results_simple_num_wages <- as.data.frame(result$x) %>%
     pivot_longer(cols = everything(),
                  names_to = "Parameter",
                  values_to = "Value")
 
-write_rds(mbo_results_simple, file = '/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/mbo_simple.rds')
+write_rds(mbo_results_simple_num_wages, file = '/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/mbo_simple_num_wages.rds')
 
 
 ## get SE results from bootstrapping
 
-mbo_results_simple <- readRDS(file = '/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/mbo_simple.rds')
+mbo_results_simple_num_wages <- readRDS(file = '/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/mbo_simple_num_wages.rds')
 
 n_boots <- 500
-boot_params <- matrix(NA, nrow = n_boots, ncol = 8)
+boot_params <- matrix(NA, nrow = n_boots, ncol = 11)
 colnames(boot_params) <- c(
-    "beta_0_educ", "alpha_educ", "beta_0_income",
-    "gamma_income", "alpha_income",
-    "u_consc", "u_educ", "u_income"
+    "beta_0_educ", "alpha_educ", "theta_educ", "beta_0_wages",
+    "gamma_wages", "alpha_wages", "theta_wages",
+    "u_consc", "u_educ", "u_wages", "u_num"
 )
 
 # use optimal parameters from mbo as starting point
-optimal_par <- as.numeric(unlist(mbo_results_simple$Value))
+optimal_par <- as.numeric(unlist(mbo_results_simple_num_wages$Value))
 
 for (i in 1:n_boots) {
 
     # resample true data with replacement
-    boot_df <- test_ols[sample(nrow(test_ols), replace = TRUE), ]
+    boot_df <- test_ols_numeracy[sample(nrow(test_ols_numeracy), replace = TRUE), ]
 
     # recompute target moments from bootstrapped data
-    boot_lm1 <- lm(w4_best_edu ~ consc_flipped, data = boot_df)
-    boot_lm2 <- lm(l_total_inc ~ w4_best_edu + consc_flipped,
+    boot_lm1 <- lm(w4_best_edu ~ consc_flipped + numeracy_score, data = boot_df)
+    boot_lm2 <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + numeracy_score,
                    data = boot_df)
 
     # recompute bootstrap target moments (means, SDs, coefficients)
     boot_target <- c(
-        mean(boot_df$l_total_inc,        na.rm = TRUE),
-        sd(boot_df$l_total_inc,          na.rm = TRUE),
+        mean(boot_df$l_w4_wages,        na.rm = TRUE),
+        sd(boot_df$l_w4_wages,          na.rm = TRUE),
         mean(boot_df$w4_best_edu,        na.rm = TRUE),
         sd(boot_df$w4_best_edu,          na.rm = TRUE),
         mean(boot_df$consc_flipped,      na.rm = TRUE),
         sd(boot_df$consc_flipped,        na.rm = TRUE),
+        mean(boot_df$numeracy_score,     na.rm = TRUE),
+        sd(boot_df$numeracy_score,       na.rm = TRUE),
         coef(boot_lm1),
         coef(boot_lm2)
     )
@@ -386,7 +390,7 @@ for (i in 1:n_boots) {
     # rerun optim from optimal mbo values
     boot_result <- optim(
         par          = optimal_par,
-        fn           = sim_function_reg,
+        fn           = sim_function_reg_num_wages,
         n            = 10000,           # smaller n for speed
         target_coefs = boot_target,
         weights      = weights_vec,
@@ -412,27 +416,30 @@ boot_cov <- cov(boot_params)
 # delta method for each error SD
 # g(x) = exp(x), so SE(exp(x)) = exp(x) * SE(x)
 # x6 = u_consc, x7 = u_educ, x8 = u_income
-se_u_consc  <- deltamethod(~ exp(x6), mean = boot_means, cov = boot_cov)
-se_u_educ   <- deltamethod(~ exp(x7), mean = boot_means, cov = boot_cov)
-se_u_income <- deltamethod(~ exp(x8), mean = boot_means, cov = boot_cov)
+se_u_consc  <- deltamethod(~ exp(x8), mean = boot_means, cov = boot_cov)
+se_u_educ   <- deltamethod(~ exp(x9), mean = boot_means, cov = boot_cov)
+se_u_wages <- deltamethod(~ exp(x10), mean = boot_means, cov = boot_cov)
+se_u_num    <- deltamethod(~ exp(x11), mean = boot_means, cov = boot_cov)
 
-results_final_simple <- data.frame(
+results_final_simple_num_wages <- data.frame(
     parameter = c(
-        "beta_0_educ", "alpha_educ", "beta_0_income",
-        "gamma_income", "alpha_income",
-        "u_consc", "u_educ", "u_income"
+        "beta_0_educ", "alpha_educ", "theta_educ", "beta_0_wages",
+        "gamma_wages", "alpha_wages", "theta_wages",
+        "u_consc", "u_educ", "u_wages", "u_num"
     ),
     estimate = c(
-        optimal_par[1:5],
-        exp(optimal_par[6]),    # transform back from log scale
-        exp(optimal_par[7]),
-        exp(optimal_par[8])
+        optimal_par[1:7],
+        exp(optimal_par[8]),    # transform back from log scale
+        exp(optimal_par[9]),
+        exp(optimal_par[10]),
+        exp(optimal_par[11])
     ),
     se = c(
-        boot_se[1:5],           # direct bootstrap SEs
+        boot_se[1:7],           # direct bootstrap SEs
         se_u_consc,             # delta method SEs for transformed params
         se_u_educ,
-        se_u_income
+        se_u_wages,
+        se_u_num
     )
 ) %>%
     mutate(
@@ -444,8 +451,8 @@ results_final_simple <- data.frame(
             p_value < 0.05  ~ "$^{*}$",
             TRUE            ~ ""
         ),
-        estimate_stars = paste0(round(estimate, 3), stars),
-        se = paste0("(",round(se, 3),")")
+        estimate_stars = paste0(sprintf("%.4f", estimate), stars),
+        se = paste0("(",sprintf("%.4f", se),")")
     ) %>%
     select(parameter, estimate_stars, se) %>%
     mutate(row = row_number()) %>%
@@ -459,15 +466,23 @@ results_final_simple <- data.frame(
         Type = factor(Type, levels = c("Estimate", "se"))
     ) %>%
     fill(parameter, .direction = "down") %>%
-    mutate(is_error_sd = parameter %in% c("u_consc", "u_educ", "u_income")) %>%
-    filter(!(row %in% c(6,7,8) & is_error_sd == FALSE)) %>%
-    mutate(order = ifelse(is_error_sd, 1, 0)) %>%
-    arrange(order, row) %>%
-    select(-order, -is_error_sd, -row, -Type)
+    mutate(param_filled = parameter,
+           param_filled = ifelse(param_filled == "", NA, param_filled)) %>%
+    fill(param_filled, .direction = "down") %>%      # propagate name down to its se row
+    mutate(param_filled = case_when(
+        Type == "se" ~ paste0(param_filled, "_se"),
+        Type == NA ~ parameter,
+        TRUE ~ param_filled
+    )) %>%
+    arrange(row) %>%                  # FALSE (non-error) sorts before TRUE
+    select(param_filled, Value, row) %>%
+    mutate(is_row_sd = str_starts(param_filled, "u_")) %>%
+    arrange(is_row_sd, row) %>%
+    select(param_filled, Value)
 
 
-print(results_final_simple)
+print(results_final_simple_num_wages)
 
 # save results
-write_rds(results_final_simple,
-          '/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/simple_results_with_se.rds')
+write_rds(results_final_simple_num_wages,
+          '/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/simple_results_with_se_num_wages.rds')

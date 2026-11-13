@@ -801,6 +801,30 @@ result_ml$gradient
 
 ml_table <- as.data.frame(summary(result_ml)$estimate)
 
+### McFadden R-squared ###
+
+# null model - intercept and sigma only
+ll_null <- function(params) {
+  beta_0 <- params[1]
+  sigma  <- exp(params[2])
+  
+  sum(dnorm(test_ols_clean$l_total_inc,
+            mean = beta_0,
+            sd   = sigma,
+            log  = TRUE))
+}
+
+result_null <- maxLik(ll_null, start = c(
+  beta_0 = mean(test_ols_clean$l_total_inc),
+  sigma  = log(sd(test_ols_clean$l_total_inc))
+))
+
+# McFadden R-squared = 1 - (ll_full / ll_null)
+ll_full_val  <- result_ml$maximum
+ll_null_val  <- result_null$maximum
+
+mcfadden_r2 <- 1 - (ll_full_val / ll_null_val)
+
 ```
 
 
@@ -834,6 +858,46 @@ observed_coefficients_df <- as.data.frame(educ_ols_simp$coefficients) %>%
     rename("educ_reg_Intercept" = 1,
            "educ_reg_Conscientiousness" = 2) %>% 
     mutate(educ_reg_r_squared = r_square_df2$r.squared)
+
+
+## Intermediate regression results 
+
+sim_ols_inter <- lm(data = test_ols,
+               l_total_inc ~ w4_best_edu + consc_flipped + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+r_square_4 <- summary(sim_ols_inter)
+
+observed_coef_inter_df <- as.data.frame(sim_ols_inter$coefficients) %>% 
+    pivot_wider(names_from = "sim_ols_inter$coefficients",
+                values_from = "sim_ols_inter$coefficients") %>% 
+    rename("inc_reg_intercept" = 1,
+           "inc_reg_educ" = 2,
+           "inc_reg_consc" = 3,
+           "inc_reg_age" = 4,
+           "inc_reg_age_sq" = 5,
+           "inc_reg_female" = 6,
+           "inc_reg_coloured" = 7,
+           "inc_reg_asian" = 8,
+           "inc_reg_white" = 9,
+           "inc_reg_wealth" = 10) %>% 
+    mutate(inc_reg_r_squared = r_square_4$r.squared)
+
+observed_moments_inter_df <- test_ols %>%
+    summarise(
+        mean_loginc = mean(l_total_inc, na.rm = T),
+        sd_loginc = sd(l_total_inc, na.rm = T),
+        mean_educ = mean(w4_best_edu, na.rm = T),
+        sd_educ = sd(w4_best_edu, na.rm = T),
+        mean_consc = mean(consc_flipped, na.rm = T),
+        sd_consc = sd(consc_flipped, na.rm = T),
+        mean_age = mean(w1_age, na.rm = T),
+        sd_age = sd(w1_age, na.rm = T),
+        mean_wealth = mean(wealth_index_famd, na.rm = T),
+        sd_wealth = sd(wealth_index_famd, na.rm = T)
+    ) %>% 
+    cbind(observed_coefficients_df, observed_coef_inter_df)
+
+## Full model results
 
 sim_ols_controls <- lm(data = test_ols,
                l_total_inc ~ w4_best_edu + consc_flipped + w4_educ_squared + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
@@ -872,9 +936,10 @@ observed_moments_controls_df <- test_ols %>%
     cbind(observed_coefficients_df, observed_coef_control_df)
 
 write_rds(observed_moments_df, file = "./output/observed_moments.rds")
+write_rds(observed_moments_inter_df, file = "./output/observed_moments_inter.rds")
 write_rds(observed_moments_controls_df, file = "./output/observed_moments_controls.rds")
 
-# now want to create df which includes regression coefficients from observed data
+# now want to create df which includes both education and income regression coefficients from observed data
 
 
 income_reg_info <- as.data.frame(sim_ols$coefficients) %>% 
@@ -896,6 +961,13 @@ observed_df_alles_targets <- observed_df_alles %>%
                  values_to = "Value")
 
 target_values_simple <- observed_df_alles_targets$Value
+
+observed_df_alles_targets_inter <- observed_moments_inter_df %>% 
+    pivot_longer(cols = everything(),
+                 names_to = "Parameter",
+                 values_to = "Value")
+
+target_values_inter <- observed_df_alles_targets_inter$Value
 
 observed_df_alles_targets_controls <- observed_moments_controls_df %>% 
     pivot_longer(cols = everything(),
@@ -948,7 +1020,7 @@ write_rds(observed_df_alles2, file = "./output/observed_tab2.rds")
 
 Want to restrict sample to only black males to try and get more accurate estimates on a smaller sample before extrapolating results.
 
-```{r}
+```{r Black males test}
 
 observed_moments_df_black_males <- test_ols %>%
     filter(w1_best_gen == 1,
@@ -1019,7 +1091,7 @@ write_rds(target_values_simple_black_males, file = "./output/target_black_males.
 ```
 
 
-# Earnings analysis
+# Earnings (Wages) analysis
 
 This section does the exact same analysis as before, but now with wages to show robustness of results to different income specifications.
 
@@ -1068,6 +1140,10 @@ stargazer::stargazer(simple_ols1_wages, control1_wages, control2_wages, control3
 Copied code from when doing the analysis on log of total income, and changed outcome to wages variable
 
 ```{r}
+# Simple = no controls
+# Intermediate = all controls except educ-squared
+# Controls = model with all controls
+
 # first want to create row vector of important moments in observed df
 
 observed_moments_df_wages <- test_ols_wages %>%
@@ -1098,12 +1174,34 @@ observed_coefficients_df_wages <- as.data.frame(educ_ols_simp$coefficients) %>%
            "educ_reg_Conscientiousness" = 2) %>% 
     mutate(educ_reg_r_squared = r_square_df2_wages$r.squared)
 
-# run regression of wages, but now with controls
+# run regression of wages, but now without educ-squared
+sim_ols_inter_wages <- lm(data = test_ols_wages,
+               l_w4_wages ~ w4_best_edu + consc_flipped + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+r_square_4_wages <- summary(sim_ols_inter_wages)
+
+# run regression of wages, but now with all controls
 sim_ols_controls_wages <- lm(data = test_ols_wages,
                l_w4_wages ~ w4_best_edu + consc_flipped + w4_educ_squared + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
 
 # extract R-squared for model
 r_square_3_wages <- summary(sim_ols_controls_wages)
+
+# extract coefficients from wages regression without educ-squared but with other controls
+observed_coef_inter_df_wages <- as.data.frame(sim_ols_inter_wages$coefficients) %>% 
+    pivot_wider(names_from = "sim_ols_inter_wages$coefficients",
+                values_from = "sim_ols_inter_wages$coefficients") %>% 
+    rename("inc_reg_intercept" = 1,
+           "inc_reg_educ" = 2,
+           "inc_reg_consc" = 3,
+           "inc_reg_age" = 4,
+           "inc_reg_age_sq" = 5,
+           "inc_reg_female" = 6,
+           "inc_reg_coloured" = 7,
+           "inc_reg_asian" = 8,
+           "inc_reg_white" = 9,
+           "inc_reg_wealth" = 10) %>% 
+    mutate(inc_reg_r_squared = r_square_4_wages$r.squared)
 
 # extract coefficients from wages regression with controls
 observed_coef_control_df_wages <- as.data.frame(sim_ols_controls_wages$coefficients) %>% 
@@ -1121,6 +1219,24 @@ observed_coef_control_df_wages <- as.data.frame(sim_ols_controls_wages$coefficie
            "inc_reg_white" = 10,
            "inc_reg_wealth" = 11) %>% 
     mutate(inc_reg_r_squared = r_square_3_wages$r.squared)
+
+# create df of moments of variables to be matched in simulation, and bind with regression coefficients from intermediate model
+
+observed_moments_inter_df_wages <- test_ols_wages %>%
+    summarise(
+        mean_log_wages = mean(l_w4_wages, na.rm = T),
+        sd_log_wages = sd(l_w4_wages, na.rm = T),
+        mean_educ = mean(w4_best_edu, na.rm = T),
+        sd_educ = sd(w4_best_edu, na.rm = T),
+        mean_consc = mean(consc_flipped, na.rm = T),
+        sd_consc = sd(consc_flipped, na.rm = T),
+        mean_age = mean(w1_age, na.rm = T),
+        sd_age = sd(w1_age, na.rm = T),
+        mean_wealth = mean(wealth_index_famd, na.rm = T),
+        sd_wealth = sd(wealth_index_famd, na.rm = T)
+    ) %>% 
+    cbind(observed_coefficients_df_wages, observed_coef_inter_df_wages)
+
 
 # create df of moments of variables to be matched in simulation, and bind with regression coefficients
 observed_moments_controls_df_wages <- test_ols_wages %>%
@@ -1140,9 +1256,11 @@ observed_moments_controls_df_wages <- test_ols_wages %>%
 
 # save df as objects which will be read into the simulation scripts
 write_rds(observed_moments_df_wages, file = "./output/observed_moments_wages.rds")
+write_rds(observed_moments_inter_df_wages, file = "./output/observed_moments_inter_wages.rds")
 write_rds(observed_moments_controls_df_wages, file = "./output/observed_moments_controls_wages.rds")
 
 # now want to create df which includes regression coefficients and r-squared from observed data
+
 income_reg_info_wages <- as.data.frame(sim_ols_wages$coefficients) %>% 
     pivot_wider(names_from = "sim_ols_wages$coefficients",
                 values_from = "sim_ols_wages$coefficients") %>% 
@@ -1167,13 +1285,22 @@ observed_df_alles_targets_wages <- observed_df_alles_wages %>%
 # create object of target values to be used in simulation script for simple model
 target_values_simple_wages <- observed_df_alles_targets_wages$Value
 
+# get df for intermediate into longer format
+observed_df_alles_targets_inter_wages <- observed_moments_inter_df_wages %>% 
+    pivot_longer(cols = everything(),
+                 names_to = "Parameter",
+                 values_to = "Value")
+
+# create object of target values to be used in simulation script for intermediate model
+target_values_inter_wages <- observed_df_alles_targets_inter_wages$Value
+
 # get df for model with controls into longer format
 observed_df_alles_targets_controls_wages <- observed_moments_controls_df_wages %>% 
     pivot_longer(cols = everything(),
                  names_to = "Parameter",
                  values_to = "Value")
 
-# create object of target values to be used in simulation script for simple model
+# create object of target values to be used in simulation script for full model
 target_values_controls_wages <- observed_df_alles_targets_controls_wages$Value
 
 # extract std errors from regressions to be used in the weights of simulation
@@ -1235,10 +1362,10 @@ wages_tab_ols_1 <- lm(l_w4_wages ~ w4_best_edu,
                   data = test_ols_wages)
 
 ## add controls
-wages_tab_ols_2 <- lm(l_w4_wages ~ w4_best_edu + w4_best_age_yrs + wealth_index_famd + w4_best_gen + w4_best_race,
+wages_tab_ols_2 <- lm(l_w4_wages ~ w4_best_edu + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
                   data = test_ols_wages)
 
-## add quadratics
+## add education quadratic
 wages_tab_ols_3 <- lm(l_w4_wages ~ w4_best_edu + w4_educ_squared + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
                   data = test_ols_wages)
 
@@ -1248,10 +1375,10 @@ wages_tab_ols_4 <- lm(l_w4_wages ~ w4_best_edu + consc_flipped,
                   data = test_ols_wages)
 
 ## add controls
-wages_tab_ols_5 <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + w4_best_age_yrs + wealth_index_famd + w4_best_gen + w4_best_race,
+wages_tab_ols_5 <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
                   data = test_ols_wages)
 
-## add quadratics
+## add education quadratic
 wages_tab_ols_6 <- lm(l_w4_wages ~ w4_best_edu + w4_educ_squared + consc_flipped + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
                   data = test_ols_wages)
 
@@ -1263,7 +1390,7 @@ create_df_for_table(results = wages_ols_models,
 wages_tab <- read_rds(file = "./output/wages_ols_tab.rds")
 
 wages_tab_reordered <- wages_tab %>%
-  slice(c(3, 4, 17, 18, 21, 22, 5, 6, 19, 20, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 1, 2, 23, 24, 25)) %>% 
+  slice(c(3, 4, 19, 20, 21, 22, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 1, 2, 23, 24, 25)) %>% 
     mutate(term = case_when(
         row_number() == 2 ~ "educ_se",
         row_number() == 6 ~ "consc_se",
@@ -1279,8 +1406,8 @@ wages_tab_reordered <- wages_tab %>%
         TRUE ~ term
     ))
 
-sim_wages_simple <- read_rds("./output/simple_results_with_se_wages.rds") %>% 
-    slice(c(5:10)) %>% 
+sim_wages_simple <- read_rds("./output/simple_results_with_se_wages.rds") %>%
+    slice(c(5:10)) %>%
     mutate(parameter = case_when(
         str_detect(parameter, "beta") ~ "(Intercept)",
         str_detect(parameter, "gamma") ~ "w4_best_edu",
@@ -1289,11 +1416,11 @@ sim_wages_simple <- read_rds("./output/simple_results_with_se_wages.rds") %>%
         row_number() == 4 ~ "educ_se",
         row_number() == 6 ~ "consc_se",
         TRUE ~ parameter
-    )) %>% 
+    )) %>%
     rename("term" = "parameter")
 
-sim_wages_controls <- read_rds("./output/results_with_se_wages.rds") %>% 
-    slice(5:26) %>% 
+sim_wages_controls <- read_rds("./output/results_with_se_wages.rds") %>%
+    slice(5:26) %>%
     mutate(parameter = case_when(
         str_detect(parameter, "beta") ~ "(Intercept)",
         str_detect(parameter, "gamma") ~ "w4_best_edu",
@@ -1318,7 +1445,7 @@ sim_wages_controls <- read_rds("./output/results_with_se_wages.rds") %>%
         row_number() == 20 ~ "educ_squared_se",
         row_number() == 22 ~ "wealth_se",
         TRUE ~ parameter
-    )) %>% 
+    )) %>%
     rename("term" = "parameter")
 
 wages_table_paper <- wages_tab_reordered %>% 
@@ -1362,108 +1489,235 @@ write_rds(wages_table_paper,
 
 ## Total income and conscientiousness table
 
+This section puts the total income OLS and simulation results into a table format for the final paper
+
 ```{r}
 # no conscientiousness
 ## no controls
-inc_tab_ols_1 <- lm(l_total_inc ~ w4_best_edu,
-                  data = test_ols)
+# inc_tab_ols_1 <- lm(l_total_inc ~ w4_best_edu,
+#                   data = test_ols)
+# 
+# ## add controls
+# inc_tab_ols_2 <- lm(l_total_inc ~ w4_best_edu + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+#                   data = test_ols)
+# 
+# ## add education quadratic
+# inc_tab_ols_3 <- lm(l_total_inc ~ w4_best_edu + w4_educ_squared + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+#                   data = test_ols)
+# 
+# # add conscientiousness
+# ## no controls
+# inc_tab_ols_4 <- lm(l_total_inc ~ w4_best_edu + consc_flipped,
+#                   data = test_ols)
+# 
+# ## add controls
+# inc_tab_ols_5 <- lm(l_total_inc ~ w4_best_edu + consc_flipped + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+#                   data = test_ols)
+# 
+# ## add quadratics
+# inc_tab_ols_6 <- lm(l_total_inc ~ w4_best_edu + w4_educ_squared + consc_flipped + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+#                   data = test_ols)
+# 
+# inc_ols_models <- list(inc_tab_ols_1, inc_tab_ols_2, inc_tab_ols_3, inc_tab_ols_4, inc_tab_ols_5, inc_tab_ols_6)
+# 
+# create_df_for_table(results = inc_ols_models, 
+#                     path = "./output/inc_ols_tab.rds")
+# 
+# inc_tab <- read_rds(file = "./output/inc_ols_tab.rds")
 
-## add controls
-inc_tab_ols_2 <- lm(l_total_inc ~ w4_best_edu + w4_best_age_yrs + wealth_index_famd + w4_best_gen + w4_best_race,
-                  data = test_ols)
+# Reorder variables of table
+# inc_tab_reordered <- inc_tab %>%
+#   slice(c(3, 4, 19, 20, 21, 22, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 1, 2, 23, 24, 25)) %>% 
+#     mutate(term = case_when(
+#         row_number() == 2 ~ "educ_se",
+#         row_number() == 6 ~ "consc_se",
+#         row_number() == 4 ~ "educ_squared_se",
+#         row_number() == 8 ~ "age_se",
+#         row_number() == 10 ~ "age_squared_se",
+#         row_number() == 12 ~ "wealth_se",
+#         row_number() == 14 ~ "female_se",
+#         row_number() == 16 ~ "coloured_se",
+#         row_number() == 18 ~ "asian_se",
+#         row_number() == 20 ~ "white_se",
+#         row_number() == 22 ~ "intercept_se",
+#         TRUE ~ term
+#     ))
 
-## add quadratics
-inc_tab_ols_3 <- lm(l_total_inc ~ w4_best_edu + w4_educ_squared + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
-                  data = test_ols)
+# Read in simulation results and standardise variable labels 
 
-# add conscientiousness
+## simple simulation
+# sim_inc_simple <- read_rds("./output/simple_results_with_se.rds") %>% 
+#     slice(c(5:10)) %>% 
+#     mutate(parameter = case_when(
+#         str_detect(parameter, "beta") ~ "(Intercept)",
+#         str_detect(parameter, "gamma") ~ "w4_best_edu",
+#         str_detect(parameter, "alpha") ~ "consc_flipped",
+#         row_number() == 2 ~ "intercept_se",
+#         row_number() == 4 ~ "educ_se",
+#         row_number() == 6 ~ "consc_se",
+#         TRUE ~ parameter
+#     )) %>% 
+#     rename("term" = "parameter")
+
+## intermediate simulation
+
+# sim_inc_inter <- read_rds("./output/results_with_se_inter.rds") %>% 
+#     slice(5:24) %>% # only include variables from income equations
+#     mutate(parameter = case_when(
+#         str_detect(parameter, "beta") ~ "(Intercept)",
+#         str_detect(parameter, "gamma") ~ "w4_best_edu",
+#         str_detect(parameter, "alpha") ~ "consc_flipped",
+#         str_detect(parameter, "white") ~ "w4_best_raceWhite",
+#         str_detect(parameter, "coloured") ~ "w4_best_raceColoured",
+#         str_detect(parameter, "asian") ~ "w4_best_raceAsian/Indian",
+#         str_detect(parameter, "age_squared") ~ "w4_age_squared",
+#         str_detect(parameter, "wealth") ~ "wealth_index_famd",
+#         str_detect(parameter, "female") ~ "w4_best_genFemale",
+#         str_detect(parameter, "age") ~ "w4_best_age_yrs",
+#         row_number() == 2 ~ "intercept_se",
+#         row_number() == 6 ~ "consc_se",
+#         row_number() == 4 ~ "educ_se",
+#         row_number() == 8 ~ "white_se",
+#         row_number() == 10 ~ "coloured_se",
+#         row_number() == 12 ~ "asian_se",
+#         row_number() == 14 ~ "female_se",
+#         row_number() == 16 ~ "age_se",
+#         row_number() == 18 ~ "age_squared_se",
+#         row_number() == 20 ~ "educ_squared_se",
+#         row_number() == 22 ~ "wealth_se",
+#         TRUE ~ parameter
+#     )) %>% 
+#     rename("term" = "parameter")
+    
+
+## simulation with all controls
+# sim_inc_controls <- read_rds("./output/results_with_se.rds") %>% 
+#     slice(5:26) %>% # only include variables from income equations
+#     mutate(parameter = case_when(
+#         str_detect(parameter, "beta") ~ "(Intercept)",
+#         str_detect(parameter, "gamma") ~ "w4_best_edu",
+#         str_detect(parameter, "alpha") ~ "consc_flipped",
+#         str_detect(parameter, "white") ~ "w4_best_raceWhite",
+#         str_detect(parameter, "coloured") ~ "w4_best_raceColoured",
+#         str_detect(parameter, "asian") ~ "w4_best_raceAsian/Indian",
+#         str_detect(parameter, "age_squared") ~ "w4_age_squared",
+#         str_detect(parameter, "educ_squared") ~ "w4_educ_squared",
+#         str_detect(parameter, "wealth") ~ "wealth_index_famd",
+#         str_detect(parameter, "female") ~ "w4_best_genFemale",
+#         str_detect(parameter, "age") ~ "w4_best_age_yrs",
+#         row_number() == 2 ~ "intercept_se",
+#         row_number() == 6 ~ "consc_se",
+#         row_number() == 4 ~ "educ_se",
+#         row_number() == 8 ~ "white_se",
+#         row_number() == 10 ~ "coloured_se",
+#         row_number() == 12 ~ "asian_se",
+#         row_number() == 14 ~ "female_se",
+#         row_number() == 16 ~ "age_se",
+#         row_number() == 18 ~ "age_squared_se",
+#         row_number() == 20 ~ "educ_squared_se",
+#         row_number() == 22 ~ "wealth_se",
+#         TRUE ~ parameter
+#     )) %>% 
+#     rename("term" = "parameter")
+
+# inc_table_paper <- inc_tab_reordered %>% 
+#     left_join(y = sim_inc_simple,
+#               by = "term") %>% 
+#     rename("Model_7" = "Value") %>% 
+#     left_join(y = sim_inc_controls,
+#               by = "term") %>% 
+#     rename("Model_8" = "Value") %>% 
+#       mutate(term = case_when(
+#         str_detect(term, "(Intercept)") ~ "Constant",
+#         str_detect(term, "w4_best_edu") ~ "Education",
+#         str_detect(term, "consc_flipped") ~ "Conscientiousness",
+#         str_detect(term, "w4_best_raceWhite") ~ "White",
+#         str_detect(term, "w4_best_raceColoured") ~ "Coloured",
+#         str_detect(term, "w4_best_raceAsian/Indian") ~ "Asian/Indian",
+#         str_detect(term, "w4_age_squared") ~ "Age$^{2}$",
+#         str_detect(term, "w4_educ_squared") ~ "Education$^{2}$",
+#         str_detect(term, "wealth_index_famd") ~ "Wealth",
+#         str_detect(term, "w4_best_genFemale") ~ "Female",
+#         str_detect(term, "w4_best_age_yrs") ~ "Age",
+#         row_number() == 2 ~ "",
+#         row_number() == 6 ~ "",
+#         row_number() == 4 ~ "",
+#         row_number() == 8 ~ "",
+#         row_number() == 10 ~ "",
+#         row_number() == 12 ~ "",
+#         row_number() == 14 ~ "",
+#         row_number() == 16 ~ "",
+#         row_number() == 18 ~ "",
+#         row_number() == 20 ~ "",
+#         row_number() == 22 ~ "",
+#         TRUE ~ term
+#     )) %>% 
+#     mutate(across(everything(), ~ replace_na(as.character(.x), "")))
+
+# write_rds(inc_table_paper,
+#           file = "./output/inc_table_for_paper.rds")
+```
+
+
+
+# Numeracy score analysis
+
+Want to add in numeracy score measures as a proxy for ability
+
+
+```{r}
+test_ols_numeracy <- test_ols_wages %>% 
+    left_join(y = w1_best %>% 
+                  select(pid, w1_numzscore),
+              by = "pid") %>% 
+    rename("numeracy_score" = "w1_numzscore")
+```
+
+
+
+## Run OLS and make tables
+
+### Wages
+
+
+```{r}
+
+# no conscientiousness
 ## no controls
-inc_tab_ols_4 <- lm(l_total_inc ~ w4_best_edu + consc_flipped,
-                  data = test_ols)
+wages_tab_num_ols_1 <- lm(l_w4_wages ~ w4_best_edu,
+                  data = test_ols_numeracy)
 
 ## add controls
-inc_tab_ols_5 <- lm(l_total_inc ~ w4_best_edu + consc_flipped + w4_best_age_yrs + wealth_index_famd + w4_best_gen + w4_best_race,
-                  data = test_ols)
+wages_tab_num_ols_2 <- lm(l_w4_wages ~ w4_best_edu + w4_best_age_yrs + wealth_index_famd + w4_best_gen + w4_best_race,
+                  data = test_ols_numeracy)
 
 ## add quadratics
-inc_tab_ols_6 <- lm(l_total_inc ~ w4_best_edu + w4_educ_squared + consc_flipped + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
-                  data = test_ols)
+wages_tab_num_ols_3 <- lm(l_w4_wages ~ w4_best_edu + w4_educ_squared + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+                  data = test_ols_numeracy)
 
-inc_ols_models <- list(inc_tab_ols_1, inc_tab_ols_2, inc_tab_ols_3, inc_tab_ols_4, inc_tab_ols_5, inc_tab_ols_6)
+# add conscientiousness and numeracy
+## no controls
+wages_tab_num_ols_4 <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + numeracy_score,
+                  data = test_ols_numeracy)
 
-create_df_for_table(results = inc_ols_models, 
-                    path = "./output/inc_ols_tab.rds")
+## add controls
+wages_tab_num_ols_5 <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + numeracy_score + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+                  data = test_ols_numeracy)
 
-inc_tab <- read_rds(file = "./output/inc_ols_tab.rds")
+## add education quadratic
+wages_tab_num_ols_6 <- lm(l_w4_wages ~ w4_best_edu + w4_educ_squared + consc_flipped + numeracy_score + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+                  data = test_ols_numeracy)
 
-inc_tab_reordered <- inc_tab %>%
-  slice(c(3, 4, 17, 18, 21, 22, 5, 6, 19, 20, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 1, 2, 23, 24, 25)) %>% 
+wages_num_ols_models <- list(wages_tab_num_ols_4, wages_tab_num_ols_5, wages_tab_num_ols_6)
+
+create_df_for_table(results = wages_num_ols_models, 
+                    path = "./output/wages_ols_numeracy_tab.rds")
+
+wages_numeracy_tab <- read_rds(file = "./output/wages_ols_numeracy_tab.rds")
+
+wages_num_tab_reordered <- wages_numeracy_tab %>%
+  slice(c(3, 4, 23, 24, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 1, 2, 25, 26, 27)) %>% 
     mutate(term = case_when(
-        row_number() == 2 ~ "educ_se",
-        row_number() == 6 ~ "consc_se",
-        row_number() == 4 ~ "educ_squared_se",
-        row_number() == 8 ~ "age_se",
-        row_number() == 10 ~ "age_squared_se",
-        row_number() == 12 ~ "wealth_se",
-        row_number() == 14 ~ "female_se",
-        row_number() == 16 ~ "coloured_se",
-        row_number() == 18 ~ "asian_se",
-        row_number() == 20 ~ "white_se",
-        row_number() == 22 ~ "intercept_se",
-        TRUE ~ term
-    ))
-
-
-sim_inc_simple <- read_rds("./output/simple_results_with_se.rds") %>% 
-    slice(c(5:10)) %>% 
-    mutate(parameter = case_when(
-        str_detect(parameter, "beta") ~ "(Intercept)",
-        str_detect(parameter, "gamma") ~ "w4_best_edu",
-        str_detect(parameter, "alpha") ~ "consc_flipped",
-        row_number() == 2 ~ "intercept_se",
-        row_number() == 4 ~ "educ_se",
-        row_number() == 6 ~ "consc_se",
-        TRUE ~ parameter
-    )) %>% 
-    rename("term" = "parameter")
-
-sim_inc_controls <- read_rds("./output/results_with_se.rds") %>% 
-    slice(5:26) %>% 
-    mutate(parameter = case_when(
-        str_detect(parameter, "beta") ~ "(Intercept)",
-        str_detect(parameter, "gamma") ~ "w4_best_edu",
-        str_detect(parameter, "alpha") ~ "consc_flipped",
-        str_detect(parameter, "white") ~ "w4_best_raceWhite",
-        str_detect(parameter, "coloured") ~ "w4_best_raceColoured",
-        str_detect(parameter, "asian") ~ "w4_best_raceAsian/Indian",
-        str_detect(parameter, "age_squared") ~ "w4_age_squared",
-        str_detect(parameter, "educ_squared") ~ "w4_educ_squared",
-        str_detect(parameter, "wealth") ~ "wealth_index_famd",
-        str_detect(parameter, "female") ~ "w4_best_genFemale",
-        str_detect(parameter, "age") ~ "w4_best_age_yrs",
-        row_number() == 2 ~ "intercept_se",
-        row_number() == 6 ~ "consc_se",
-        row_number() == 4 ~ "educ_se",
-        row_number() == 8 ~ "white_se",
-        row_number() == 10 ~ "coloured_se",
-        row_number() == 12 ~ "asian_se",
-        row_number() == 14 ~ "female_se",
-        row_number() == 16 ~ "age_se",
-        row_number() == 18 ~ "age_squared_se",
-        row_number() == 20 ~ "educ_squared_se",
-        row_number() == 22 ~ "wealth_se",
-        TRUE ~ parameter
-    )) %>% 
-    rename("term" = "parameter")
-
-inc_table_paper <- inc_tab_reordered %>% 
-    left_join(y = sim_inc_simple,
-              by = "term") %>% 
-    rename("Model_7" = "Value") %>% 
-    left_join(y = sim_inc_controls,
-              by = "term") %>% 
-    rename("Model_8" = "Value") %>% 
-      mutate(term = case_when(
         str_detect(term, "(Intercept)") ~ "Constant",
         str_detect(term, "w4_best_edu") ~ "Education",
         str_detect(term, "consc_flipped") ~ "Conscientiousness",
@@ -1475,6 +1729,68 @@ inc_table_paper <- inc_tab_reordered %>%
         str_detect(term, "wealth_index_famd") ~ "Wealth",
         str_detect(term, "w4_best_genFemale") ~ "Female",
         str_detect(term, "w4_best_age_yrs") ~ "Age",
+        str_detect(term, "numeracy_score") ~ "Numeracy Score",
+        TRUE ~ term
+    )) %>% 
+    mutate(across(everything(), ~ replace_na(as.character(.x), "")))
+
+write_rds(wages_num_tab_reordered,
+          file = "./output/wages_num_table_for_paper.rds")
+```
+
+
+
+### Total income
+
+```{r}
+# no conscientiousness
+## no controls
+inc_tab_num_ols_1 <- lm(l_total_inc ~ w4_best_edu,
+                  data = test_ols_numeracy)
+
+## add controls
+inc_tab_num_ols_2 <- lm(l_total_inc ~ w4_best_edu + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+                  data = test_ols_numeracy)
+
+## add education quadratic
+inc_tab_num_ols_3 <- lm(l_total_inc ~ w4_best_edu + w4_educ_squared + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+                  data = test_ols_numeracy)
+
+# add conscientiousness and numeracy
+## no controls
+inc_tab_num_ols_4 <- lm(l_total_inc ~ w4_best_edu + consc_flipped + numeracy_score,
+                  data = test_ols_numeracy)
+
+## add controls
+inc_tab_num_ols_5 <- lm(l_total_inc ~ w4_best_edu + consc_flipped + numeracy_score + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+                  data = test_ols_numeracy)
+
+## add education quadratic
+inc_tab_num_ols_6 <- lm(l_total_inc ~ w4_best_edu + w4_educ_squared + consc_flipped + numeracy_score + w4_best_age_yrs + w4_age_squared + wealth_index_famd + w4_best_gen + w4_best_race,
+                  data = test_ols_numeracy)
+
+inc_num_ols_models <- list(inc_tab_num_ols_4, inc_tab_num_ols_5, inc_tab_num_ols_6)
+
+create_df_for_table(results = inc_num_ols_models, 
+                    path = "./output/inc_ols_numeracy_tab.rds")
+
+inc_numeracy_tab <- read_rds(file = "./output/inc_ols_numeracy_tab.rds")
+
+inc_num_tab_reordered <- inc_numeracy_tab %>%
+  slice(c(3, 4, 23, 24, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 1, 2, 25, 26, 27)) %>% 
+    mutate(term = case_when(
+        str_detect(term, "(Intercept)") ~ "Constant",
+        str_detect(term, "w4_best_edu") ~ "Education",
+        str_detect(term, "consc_flipped") ~ "Conscientiousness",
+        str_detect(term, "w4_best_raceWhite") ~ "White",
+        str_detect(term, "w4_best_raceColoured") ~ "Coloured",
+        str_detect(term, "w4_best_raceAsian/Indian") ~ "Asian/Indian",
+        str_detect(term, "w4_age_squared") ~ "Age$^{2}$",
+        str_detect(term, "w4_educ_squared") ~ "Education$^{2}$",
+        str_detect(term, "wealth_index_famd") ~ "Wealth",
+        str_detect(term, "w4_best_genFemale") ~ "Female",
+        str_detect(term, "w4_best_age_yrs") ~ "Age",
+        str_detect(term, "numeracy_score") ~ "Numeracy Score",
         row_number() == 2 ~ "",
         row_number() == 6 ~ "",
         row_number() == 4 ~ "",
@@ -1490,7 +1806,879 @@ inc_table_paper <- inc_tab_reordered %>%
     )) %>% 
     mutate(across(everything(), ~ replace_na(as.character(.x), "")))
 
-write_rds(inc_table_paper,
-          file = "./output/inc_table_for_paper.rds")
+write_rds(inc_num_tab_reordered,
+          file = "./output/inc_num_table_for_paper.rds")
 ```
+
+
+## Simulations
+
+### Numeracy and total income
+
+```{r Numeracy simulations}
+# first want to create row vector of important moments in observed df
+
+observed_moments_df_num <- test_ols_numeracy %>%
+    summarise(
+        mean_loginc = mean(l_total_inc, na.rm = T),
+        sd_loginc = sd(l_total_inc, na.rm = T),
+        mean_educ = mean(w4_best_edu, na.rm = T),
+        sd_educ = sd(w4_best_edu, na.rm = T),
+        mean_consc = mean(consc_flipped, na.rm = T),
+        sd_consc = sd(consc_flipped, na.rm = T),
+        mean_num = mean(numeracy_score, na.rm = T),
+        sd_num = sd(numeracy_score, na.rm = T)
+    )
+
+sim_ols_num <- lm(l_total_inc ~ w4_best_edu + consc_flipped + numeracy_score,
+              data = test_ols_numeracy)
+
+educ_ols_simp_num <- lm(w4_best_edu ~ consc_flipped + numeracy_score,
+                        data = test_ols_numeracy)
+
+r_square_df1_num <- summary(sim_ols_num)
+
+r_square_df2_num <- summary(educ_ols_simp_num)
+
+observed_coefficients_df_num <- as.data.frame(educ_ols_simp_num$coefficients) %>% 
+    pivot_wider(names_from = "educ_ols_simp_num$coefficients",
+                values_from = "educ_ols_simp_num$coefficients") %>% 
+    rename("educ_reg_Intercept" = 1,
+           "educ_reg_Conscientiousness" = 2,
+           "educ_reg_Numeracy" = 3) %>% 
+    mutate(educ_reg_r_squared = r_square_df2_num$r.squared)
+
+sim_ols_inter_num <- lm(data = test_ols_numeracy,
+               l_total_inc ~ w4_best_edu + consc_flipped + numeracy_score + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+r_square_4_num <- summary(sim_ols_inter_num)
+
+observed_coef_inter_df_num <- as.data.frame(sim_ols_inter_num$coefficients) %>% 
+    pivot_wider(names_from = "sim_ols_inter_num$coefficients",
+                values_from = "sim_ols_inter_num$coefficients") %>% 
+    rename("inc_reg_intercept" = 1,
+           "inc_reg_educ" = 2,
+           "inc_reg_consc" = 3,
+           "inc_reg_num" = 4,
+           "inc_reg_age" = 5,
+           "inc_reg_age_sq" = 6,
+           "inc_reg_female" = 7,
+           "inc_reg_coloured" = 8,
+           "inc_reg_asian" = 9,
+           "inc_reg_white" = 10,
+           "inc_reg_wealth" = 11) %>% 
+    mutate(inc_reg_r_squared = r_square_4_num$r.squared)
+
+observed_moments_inter_df_num <- test_ols_numeracy %>%
+    summarise(
+        mean_loginc = mean(l_total_inc, na.rm = T),
+        sd_loginc = sd(l_total_inc, na.rm = T),
+        mean_educ = mean(w4_best_edu, na.rm = T),
+        sd_educ = sd(w4_best_edu, na.rm = T),
+        mean_consc = mean(consc_flipped, na.rm = T),
+        sd_consc = sd(consc_flipped, na.rm = T),
+        mean_num = mean(numeracy_score, na.rm = T),
+        sd_num = sd(numeracy_score, na.rm = T),
+        mean_age = mean(w1_age, na.rm = T),
+        sd_age = sd(w1_age, na.rm = T),
+        mean_wealth = mean(wealth_index_famd, na.rm = T),
+        sd_wealth = sd(wealth_index_famd, na.rm = T)
+    ) %>% 
+    cbind(observed_coefficients_df_num, observed_coef_inter_df_num)
+
+sim_ols_controls_num <- lm(data = test_ols_numeracy,
+               l_total_inc ~ w4_best_edu + consc_flipped + numeracy_score + w4_educ_squared + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+r_square_3_num <- summary(sim_ols_controls_num)
+
+observed_coef_control_df_num <- as.data.frame(sim_ols_controls_num$coefficients) %>% 
+    pivot_wider(names_from = "sim_ols_controls_num$coefficients",
+                values_from = "sim_ols_controls_num$coefficients") %>% 
+    rename("inc_reg_intercept" = 1,
+           "inc_reg_educ" = 2,
+           "inc_reg_consc" = 3,
+           "inc_reg_num" = 4,
+           "inc_reg_educ_squared" = 5,
+           "inc_reg_age" = 6,
+           "inc_reg_age_sq" = 7,
+           "inc_reg_female" = 8,
+           "inc_reg_coloured" = 9,
+           "inc_reg_asian" = 10,
+           "inc_reg_white" = 11,
+           "inc_reg_wealth" = 12) %>% 
+    mutate(inc_reg_r_squared = r_square_3_num$r.squared)
+
+observed_moments_controls_df_num <- test_ols_numeracy %>%
+    summarise(
+        mean_loginc = mean(l_total_inc, na.rm = T),
+        sd_loginc = sd(l_total_inc, na.rm = T),
+        mean_educ = mean(w4_best_edu, na.rm = T),
+        sd_educ = sd(w4_best_edu, na.rm = T),
+        mean_consc = mean(consc_flipped, na.rm = T),
+        sd_consc = sd(consc_flipped, na.rm = T),
+        mean_num = mean(numeracy_score, na.rm = T),
+        sd_num = sd(numeracy_score, na.rm = T),
+        mean_age = mean(w1_age, na.rm = T),
+        sd_age = sd(w1_age, na.rm = T),
+        mean_wealth = mean(wealth_index_famd, na.rm = T),
+        sd_wealth = sd(wealth_index_famd, na.rm = T)
+    ) %>% 
+    cbind(observed_coefficients_df_num, observed_coef_control_df_num)
+
+write_rds(observed_moments_df_num, file = "./output/observed_moments_num.rds")
+write_rds(observed_moments_inter_df_num, file = "./output/observed_moments_inter_num.rds")
+write_rds(observed_moments_controls_df_num, file = "./output/observed_moments_controls_num.rds")
+
+# now want to create df which includes regression coefficients from observed data
+
+
+income_reg_info_num <- as.data.frame(sim_ols_num$coefficients) %>% 
+    pivot_wider(names_from = "sim_ols_num$coefficients",
+                values_from = "sim_ols_num$coefficients") %>% 
+    rename("inc_reg_intercept" = 1,
+           "inc_reg_educ" = 2,
+           "inc_reg_consc" = 3,
+           "inc_reg_num" = 4) %>% 
+    mutate(inc_reg_r_squared = r_square_df1_num$r.squared)
+
+observed_df_alles_num <- observed_moments_df_num %>% 
+    cbind(observed_coefficients_df_num, income_reg_info_num)
+
+write_rds(observed_df_alles_num, file = "./output/observed_tab_num.rds")
+
+# get target values for simple model
+observed_df_alles_targets_num <- observed_df_alles_num %>% 
+    pivot_longer(cols = everything(),
+                 names_to = "Parameter",
+                 values_to = "Value")
+
+target_values_simple_num <- observed_df_alles_targets_num$Value
+
+# get target values for model without educ-squared
+
+observed_df_alles_targets_inter_num <- observed_moments_inter_df_num %>% 
+    pivot_longer(cols = everything(),
+                 names_to = "Parameter",
+                 values_to = "Value")
+
+target_values_inter_num <- observed_df_alles_targets_inter_num$Value
+
+# get target values for model with all controls
+observed_df_alles_targets_controls_num <- observed_moments_controls_df_num %>% 
+    pivot_longer(cols = everything(),
+                 names_to = "Parameter",
+                 values_to = "Value")
+
+target_values_controls_num <- observed_df_alles_targets_controls_num$Value
+
+ 
+
+std_errors_full_ols_num <- as.data.frame(summary(sim_ols_controls_num)$coefficients[, "Std. Error"])  %>% 
+    rename("Std_error" = 1) %>% 
+    mutate(weights = 1/ (Std_error^2)) %>% 
+    mutate(weights_scaled = weights/sum(weights)) %>% 
+    rownames_to_column(var = "parameter") %>% 
+    mutate(parameter = case_when(
+    parameter == "(Intercept)"            ~ "beta_0_income",
+    parameter == "w4_best_edu"            ~ "gamma_income",
+    parameter == "consc_flipped"          ~ "alpha_income",
+    parameter == "w4_best_raceWhite"      ~ "delta_income_white",
+    parameter == "w4_best_raceColoured"   ~ "delta_income_coloured",
+    parameter == "w4_best_raceAsian/Indian" ~ "delta_income_asian",
+    parameter == "w4_best_genFemale"      ~ "delta_income_female",
+    parameter == "w1_age"                 ~ "delta_income_age",
+    parameter == "age_sq"                 ~ "delta_income_age_squared",
+    parameter == "w4_educ_squared"        ~ "delta_income_educ_squared",
+    parameter == "wealth_index_famd"      ~ "delta_income_wealth",
+    parameter == "numeracy_score"         ~ "theta_income"
+  ))
+
+weights_controls <- std_errors_full_ols_num$weights_scaled
+
+
+race_props <- prop.table(table(test_ols_numeracy$w4_best_race))
+gender_props <- prop.table(table(test_ols_numeracy$w4_best_gen))
+
+observed_coef_control_df_num <- c(
+    observed_coef_control_df_num,
+    prop_coloured = race_props["Coloured"],
+    prop_white = race_props["White"],
+    prop_asian = race_props["Asian/Indian"],
+    prop_female = gender_props["Female"]
+)
+
+
+observed_df_alles2_num <- observed_moments_df_num %>% 
+    cbind(observed_coefficients_df_num, observed_coef_control_df_num)
+
+write_rds(observed_df_alles2_num, file = "./output/observed_tab2_num.rds")
+```
+
+### Numeracy and wages
+
+```{r}
+# first want to create row vector of important moments in observed df
+
+observed_moments_df_num_wages <- test_ols_numeracy %>%
+    summarise(
+        mean_log_wages = mean(l_w4_wages, na.rm = T),
+        sd_log_wages = sd(l_w4_wages, na.rm = T),,
+        mean_educ = mean(w4_best_edu, na.rm = T),
+        sd_educ = sd(w4_best_edu, na.rm = T),
+        mean_consc = mean(consc_flipped, na.rm = T),
+        sd_consc = sd(consc_flipped, na.rm = T),
+        mean_num = mean(numeracy_score, na.rm = T),
+        sd_num = sd(numeracy_score, na.rm = T)
+    )
+
+sim_ols_num_wages <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + numeracy_score,
+              data = test_ols_numeracy)
+
+educ_ols_simp_num <- lm(w4_best_edu ~ consc_flipped + numeracy_score,
+                        data = test_ols_numeracy)
+
+r_square_df1_num_wages <- summary(sim_ols_num_wages)
+
+r_square_df2_num_wages <- summary(educ_ols_simp_num) # can use same df as educ_ols_simp_num because income or wages outcome doesn't matter to this df
+
+observed_coefficients_df_num_wages <- as.data.frame(educ_ols_simp_num$coefficients) %>% 
+    pivot_wider(names_from = "educ_ols_simp_num$coefficients",
+                values_from = "educ_ols_simp_num$coefficients") %>% 
+    rename("educ_reg_Intercept" = 1,
+           "educ_reg_Conscientiousness" = 2,
+           "educ_reg_Numeracy" = 3) %>% 
+    mutate(educ_reg_r_squared = r_square_df2_num_wages$r.squared)
+
+# ols model without educ squared
+
+sim_ols_inter_num_wages <- lm(data = test_ols_numeracy,
+               l_w4_wages ~ w4_best_edu + consc_flipped + numeracy_score + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+r_square_4_num_wages <- summary(sim_ols_inter_num_wages)
+
+observed_coef_inter_df_num_wages <- as.data.frame(sim_ols_inter_num_wages$coefficients) %>% 
+    pivot_wider(names_from = "sim_ols_inter_num_wages$coefficients",
+                values_from = "sim_ols_inter_num_wages$coefficients") %>% 
+    rename("inc_reg_intercept" = 1,
+           "inc_reg_educ" = 2,
+           "inc_reg_consc" = 3,
+           "inc_reg_num" = 4,
+           "inc_reg_age" = 5,
+           "inc_reg_age_sq" = 6,
+           "inc_reg_female" = 7,
+           "inc_reg_coloured" = 8,
+           "inc_reg_asian" = 9,
+           "inc_reg_white" = 10,
+           "inc_reg_wealth" = 11) %>% 
+    mutate(inc_reg_r_squared = r_square_4_num_wages$r.squared)
+
+observed_moments_inter_df_num_wages <- test_ols_numeracy %>%
+    summarise(
+        mean_log_wages = mean(l_w4_wages, na.rm = T),
+        sd_log_wages = sd(l_w4_wages, na.rm = T),
+        mean_educ = mean(w4_best_edu, na.rm = T),
+        sd_educ = sd(w4_best_edu, na.rm = T),
+        mean_consc = mean(consc_flipped, na.rm = T),
+        sd_consc = sd(consc_flipped, na.rm = T),
+        mean_num = mean(numeracy_score, na.rm = T),
+        sd_num = sd(numeracy_score, na.rm = T),
+        mean_age = mean(w1_age, na.rm = T),
+        sd_age = sd(w1_age, na.rm = T),
+        mean_wealth = mean(wealth_index_famd, na.rm = T),
+        sd_wealth = sd(wealth_index_famd, na.rm = T)
+    ) %>% 
+    cbind(observed_coefficients_df_num_wages, observed_coef_inter_df_num_wages)
+
+# ols model with all controls
+sim_ols_controls_num_wages <- lm(data = test_ols_numeracy,
+               l_w4_wages ~ w4_best_edu + consc_flipped + numeracy_score + w4_educ_squared + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+r_square_3_num_wages <- summary(sim_ols_controls_num_wages)
+
+observed_coef_control_df_num_wages <- as.data.frame(sim_ols_controls_num_wages$coefficients) %>% 
+    pivot_wider(names_from = "sim_ols_controls_num_wages$coefficients",
+                values_from = "sim_ols_controls_num_wages$coefficients") %>% 
+    rename("inc_reg_intercept" = 1,
+           "inc_reg_educ" = 2,
+           "inc_reg_consc" = 3,
+           "inc_reg_num" = 4,
+           "inc_reg_educ_squared" = 5,
+           "inc_reg_age" = 6,
+           "inc_reg_age_sq" = 7,
+           "inc_reg_female" = 8,
+           "inc_reg_coloured" = 9,
+           "inc_reg_asian" = 10,
+           "inc_reg_white" = 11,
+           "inc_reg_wealth" = 12) %>% 
+    mutate(inc_reg_r_squared = r_square_3_num_wages$r.squared)
+
+observed_moments_controls_df_num_wages <- test_ols_numeracy %>%
+    summarise(
+        mean_log_wages = mean(l_w4_wages, na.rm = T),
+        sd_log_wages = sd(l_w4_wages, na.rm = T),
+        mean_educ = mean(w4_best_edu, na.rm = T),
+        sd_educ = sd(w4_best_edu, na.rm = T),
+        mean_consc = mean(consc_flipped, na.rm = T),
+        sd_consc = sd(consc_flipped, na.rm = T),
+        mean_num = mean(numeracy_score, na.rm = T),
+        sd_num = sd(numeracy_score, na.rm = T),
+        mean_age = mean(w1_age, na.rm = T),
+        sd_age = sd(w1_age, na.rm = T),
+        mean_wealth = mean(wealth_index_famd, na.rm = T),
+        sd_wealth = sd(wealth_index_famd, na.rm = T)
+    ) %>% 
+    cbind(observed_coefficients_df_num_wages, observed_coef_control_df_num_wages)
+
+# save dfs for each specification to be read into their respective simulation scripts
+
+write_rds(observed_moments_df_num_wages, file = "./output/observed_moments_num_wages.rds")
+write_rds(observed_moments_inter_df_num_wages, file = "./output/observed_moments_inter_num_wages.rds")
+write_rds(observed_moments_controls_df_num_wages, file = "./output/observed_moments_controls_num_wages.rds")
+
+# now want to create df which includes regression coefficients from observed data
+
+
+income_reg_info_num_wages <- as.data.frame(sim_ols_num_wages$coefficients) %>% 
+    pivot_wider(names_from = "sim_ols_num_wages$coefficients",
+                values_from = "sim_ols_num_wages$coefficients") %>% 
+    rename("inc_reg_intercept" = 1,
+           "inc_reg_educ" = 2,
+           "inc_reg_consc" = 3,
+           "inc_reg_num" = 4) %>% 
+    mutate(inc_reg_r_squared = r_square_df1_num_wages$r.squared)
+
+observed_df_alles_num_wages <- observed_moments_df_num_wages %>% 
+    cbind(observed_coefficients_df_num_wages, income_reg_info_num_wages)
+
+write_rds(observed_df_alles_num_wages, file = "./output/observed_tab_num_wages.rds")
+
+observed_df_alles_targets_num_wages <- observed_df_alles_num_wages %>% 
+    pivot_longer(cols = everything(),
+                 names_to = "Parameter",
+                 values_to = "Value")
+
+target_values_simple_num_wages <- observed_df_alles_targets_num_wages$Value
+
+observed_df_alles_targets_inter_num_wages <- observed_moments_inter_df_num_wages %>% 
+    pivot_longer(cols = everything(),
+                 names_to = "Parameter",
+                 values_to = "Value")
+
+target_values_inter_num_wages <- observed_df_alles_targets_inter_num_wages$Value
+
+observed_df_alles_targets_controls_num_wages <- observed_moments_controls_df_num_wages %>% 
+    pivot_longer(cols = everything(),
+                 names_to = "Parameter",
+                 values_to = "Value")
+
+target_values_controls_num_wages <- observed_df_alles_targets_controls_num_wages$Value
+
+ 
+
+std_errors_full_ols_num_wages <- as.data.frame(summary(sim_ols_controls_num_wages)$coefficients[, "Std. Error"])  %>% 
+    rename("Std_error" = 1) %>% 
+    mutate(weights = 1/ (Std_error^2)) %>% 
+    mutate(weights_scaled = weights/sum(weights)) %>% 
+    rownames_to_column(var = "parameter") %>% 
+    mutate(parameter = case_when(
+    parameter == "(Intercept)"            ~ "beta_0_income",
+    parameter == "w4_best_edu"            ~ "gamma_income",
+    parameter == "consc_flipped"          ~ "alpha_income",
+    parameter == "w4_best_raceWhite"      ~ "delta_income_white",
+    parameter == "w4_best_raceColoured"   ~ "delta_income_coloured",
+    parameter == "w4_best_raceAsian/Indian" ~ "delta_income_asian",
+    parameter == "w4_best_genFemale"      ~ "delta_income_female",
+    parameter == "w1_age"                 ~ "delta_income_age",
+    parameter == "age_sq"                 ~ "delta_income_age_squared",
+    parameter == "w4_educ_squared"        ~ "delta_income_educ_squared",
+    parameter == "wealth_index_famd"      ~ "delta_income_wealth",
+    parameter == "numeracy_score"         ~ "theta_income"
+  ))
+
+weights_controls <- std_errors_full_ols_num_wages$weights_scaled
+
+
+race_props <- prop.table(table(test_ols_numeracy$w4_best_race))
+gender_props <- prop.table(table(test_ols_numeracy$w4_best_gen))
+
+observed_coef_control_df_num_wages <- c(
+    observed_coef_control_df_num_wages,
+    prop_coloured = race_props["Coloured"],
+    prop_white = race_props["White"],
+    prop_asian = race_props["Asian/Indian"],
+    prop_female = gender_props["Female"]
+)
+
+
+observed_df_alles2_num_wages <- observed_moments_df_num_wages %>% 
+    cbind(observed_coefficients_df_num_wages, observed_coef_control_df_num_wages)
+
+write_rds(observed_df_alles2_num_wages, file = "./output/observed_tab2_num_wages.rds")
+```
+
+
+# Get simulation results into table formats for paper
+
+Read in all output tables generated from simulations
+
+```{r Wrangle individual output results}
+######## Wages ########
+
+## No numeracy
+
+### Simple model 
+simple_sim_wages_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/simple_results_with_se_wages.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_wages" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_wages_se" ~ "Intercept_se",
+        Parameter == "alpha_wages" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_wages_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:4), "Educ", "Wages")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+### Intermediate model
+inter_sim_wages_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/results_with_se_inter_wages.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_wages" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_wages_se" ~ "Intercept_se",
+        Parameter == "alpha_wages" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_wages_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:4), "Educ", "Wages")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+### Full model
+controls_sim_wages_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/results_with_se_wages.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_wages" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_wages_se" ~ "Intercept_se",
+        Parameter == "alpha_wages" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_wages_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:4), "Educ", "Wages")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+
+## Numeracy included
+
+### Simple model 
+simple_sim_wages_num_results <- read_rds('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/simple_results_with_se_num_wages.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_wages" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_wages_se" ~ "Intercept_se",
+        Parameter == "alpha_wages" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_wages_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        Parameter == "theta_educ" ~ "Numeracy score",
+        Parameter == "theta_wages" ~ "Numeracy score",
+        Parameter == "theta_educ_se" ~ "Numeracy score_se",
+        Parameter == "theta_wages_se" ~ "Numeracy score_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:6), "Educ", "Wages")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+
+### Intermediate model
+inter_sim_wages_num_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/results_with_se_num_wages_inter.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_wages" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_wages_se" ~ "Intercept_se",
+        Parameter == "alpha_wages" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_wages_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        Parameter == "theta_educ" ~ "Numeracy score",
+        Parameter == "theta_wages" ~ "Numeracy score",
+        Parameter == "theta_educ_se" ~ "Numeracy score_se",
+        Parameter == "theta_wages_se" ~ "Numeracy score_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:6), "Educ", "Wages")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+
+### Full model
+controls_sim_wages_num_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/results_with_se_num_wages.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_wages" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_wages_se" ~ "Intercept_se",
+        Parameter == "alpha_wages" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_wages_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        Parameter == "theta_educ" ~ "Numeracy score",
+        Parameter == "theta_wages" ~ "Numeracy score",
+        Parameter == "theta_educ_se" ~ "Numeracy score_se",
+        Parameter == "theta_wages_se" ~ "Numeracy score_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:6), "Educ", "Wages")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+
+######## Total income ########
+
+## No numeracy
+
+### Simple model 
+simple_sim_inc_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/simple_results_with_se.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_income" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_income_se" ~ "Intercept_se",
+        Parameter == "alpha_income" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_income_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:4), "Educ", "Income")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+
+### Intermediate model
+inter_sim_inc_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/results_with_se_inter.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_income" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_income_se" ~ "Intercept_se",
+        Parameter == "alpha_income" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_income_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:4), "Educ", "Income")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+### Full model
+controls_sim_inc_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/results_with_se.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_income" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_income_se" ~ "Intercept_se",
+        Parameter == "alpha_income" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_income_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:4), "Educ", "Income")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+
+## Numeracy included
+
+### Simple model 
+simple_sim_inc_num_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/simple_results_with_se_num.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_income" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_income_se" ~ "Intercept_se",
+        Parameter == "alpha_income" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_income_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        Parameter == "theta_educ" ~ "Numeracy score",
+        Parameter == "theta_income" ~ "Numeracy score",
+        Parameter == "theta_educ_se" ~ "Numeracy score_se",
+        Parameter == "theta_income_se" ~ "Numeracy score_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:6), "Educ", "Income")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+
+### Intermediate model
+inter_sim_inc_num_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/results_with_se_num_inter.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_income" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_income_se" ~ "Intercept_se",
+        Parameter == "alpha_income" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_income_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        Parameter == "theta_educ" ~ "Numeracy score",
+        Parameter == "theta_income" ~ "Numeracy score",
+        Parameter == "theta_educ_se" ~ "Numeracy score_se",
+        Parameter == "theta_income_se" ~ "Numeracy score_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:6), "Educ", "Income")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+
+### Full model
+controls_sim_inc_num_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/results_with_se_num.rds') %>% 
+    rename("Parameter" = "param_filled") %>% 
+    mutate(Parameter = case_when(
+        Parameter == "beta_0_educ" ~ "Intercept",
+        Parameter == "beta_0_income" ~ "Intercept",
+        Parameter == "beta_0_educ_se" ~ "Intercept_se",
+        Parameter == "beta_0_income_se" ~ "Intercept_se",
+        Parameter == "alpha_income" ~ "Conscientiousness",
+        Parameter == "alpha_educ" ~ "Conscientiousness",
+        Parameter == "alpha_income_se" ~ "Conscientiousness_se",
+        Parameter == "alpha_educ_se" ~ "Conscientiousness_se",
+        Parameter == "theta_educ" ~ "Numeracy score",
+        Parameter == "theta_income" ~ "Numeracy score",
+        Parameter == "theta_educ_se" ~ "Numeracy score_se",
+        Parameter == "theta_income_se" ~ "Numeracy score_se",
+        TRUE ~ Parameter 
+    )) %>% 
+    mutate(Educ_reg = ifelse(row_number() %in% c(1:6), "Educ", "Income")) %>% 
+    pivot_wider(id_cols = Parameter,
+                names_from = Educ_reg,
+                values_from = Value)
+
+```
+
+Now get all relevant individual output components joined into tables presented in the final paper
+
+```{r Simulation tables for paper}
+
+# wages table with no numeracy
+sim_wages_paper <- simple_sim_wages_results %>% 
+    right_join(y = inter_sim_wages_results, by = "Parameter") %>% 
+    right_join(y = controls_sim_wages_results, by = "Parameter") %>% 
+    # reorder variables
+    slice(5, 6, 27, 28, 3, 4, 21, 22, 23, 24, 25, 26, 19, 20, 15, 16, 17, 18, 13, 14, 1, 2, 7:12) %>% 
+    mutate(Parameter = ifelse(str_ends(string = Parameter, pattern = "_se"), "", Parameter),
+           Parameter = case_when(
+               Parameter == "gamma_wages" ~ "Education",
+               Parameter == "delta_wages_age" ~ "Age",
+               Parameter == "delta_wages_age_squared" ~ "Age$^2$",
+               Parameter == "delta_wages_wealth" ~ "Wealth",
+               Parameter == "delta_wages_female" ~ "Female",
+               Parameter == "delta_wages_coloured" ~ "Coloured",
+               Parameter == "delta_wages_asian" ~ "Asian/Indian",
+               Parameter == "delta_wages_white" ~ "White",
+               Parameter == "delta_wages_educ_squared" ~ "Education$^2$",
+               Parameter == "u_consc" ~ "Conscientiousness std dev",
+               Parameter == "u_educ" ~ "Education std dev",
+               Parameter == "u_wages" ~ "Wages std dev",
+               TRUE ~ Parameter
+           )) %>% 
+    mutate(across(everything(), ~ coalesce(.x, "")))
+
+write_rds(sim_wages_paper,
+          file = "./output/sim_wages_paper.rds")
+
+# total income table with no numeracy
+sim_totinc_paper <- simple_sim_inc_results %>% 
+    right_join(inter_sim_inc_results, by = "Parameter") %>% 
+    right_join(controls_sim_inc_results, by = "Parameter") %>% 
+    slice(5, 6, 27, 28, 3, 4, 21, 22, 23, 24, 25, 26, 19, 20, 15, 16, 17, 18, 13, 14, 1, 2, 7:12) %>% 
+    mutate(Parameter = ifelse(str_ends(string = Parameter, pattern = "_se"), "", Parameter),
+           Parameter = case_when(
+               Parameter == "gamma_income" ~ "Education",
+               Parameter == "delta_income_age" ~ "Age",
+               Parameter == "delta_income_age_squared" ~ "Age$^2$",
+               Parameter == "delta_income_wealth" ~ "Wealth",
+               Parameter == "delta_income_female" ~ "Female",
+               Parameter == "delta_income_coloured" ~ "Coloured",
+               Parameter == "delta_income_asian" ~ "Asian/Indian",
+               Parameter == "delta_income_white" ~ "White",
+               Parameter == "delta_income_educ_squared" ~ "Education$^2$",
+               Parameter == "u_consc" ~ "Conscientiousness std dev",
+               Parameter == "u_educ" ~ "Education std dev",
+               Parameter == "u_income" ~ "Income std dev",
+               TRUE ~ Parameter
+           )) %>% 
+    mutate(across(everything(), ~ coalesce(.x, "")))
+
+write_rds(sim_totinc_paper,
+          file = "./output/sim_totinc_paper.rds")
+
+# wages table with numeracy
+sim_wages_num_paper <- simple_sim_wages_num_results %>% 
+    right_join(inter_sim_wages_num_results, by = "Parameter") %>% 
+    right_join(controls_sim_wages_num_results, by = "Parameter") %>% 
+    slice(7, 8, 31, 32, 3:6, 25:28, 29, 30, 23, 24, 19:22, 17, 18, 1, 2, 9:16) %>% 
+    mutate(Parameter = ifelse(str_ends(string = Parameter, pattern = "_se"), "", Parameter),
+           Parameter = case_when(
+               Parameter == "gamma_wages" ~ "Education",
+               Parameter == "delta_wages_age" ~ "Age",
+               Parameter == "delta_wages_age_squared" ~ "Age$^2$",
+               Parameter == "delta_wages_wealth" ~ "Wealth",
+               Parameter == "delta_wages_female" ~ "Female",
+               Parameter == "delta_wages_coloured" ~ "Coloured",
+               Parameter == "delta_wages_asian" ~ "Asian/Indian",
+               Parameter == "delta_wages_white" ~ "White",
+               Parameter == "delta_wages_educ_squared" ~ "Education$^2$",
+               Parameter == "u_consc" ~ "Conscientiousness std dev",
+               Parameter == "u_educ" ~ "Education std dev",
+               Parameter == "u_wages" ~ "Wages std dev",
+               Parameter == "u_num" ~ "Numeracy score std dev",
+               TRUE ~ Parameter
+           )) %>% 
+    mutate(across(everything(), ~ coalesce(.x, "")))
+
+write_rds(sim_wages_num_paper,
+          file = "./output/sim_wages_num_paper.rds")
+
+# total income table with numeracy
+sim_totinc_num_paper <- simple_sim_inc_num_results %>% 
+    right_join(inter_sim_inc_num_results, by = "Parameter") %>% 
+    right_join(controls_sim_inc_num_results, by = "Parameter") %>% 
+    slice(7, 8, 31, 32, 3:6, 25:28, 29, 30, 23, 24, 19:22, 17, 18, 1, 2, 9:16) %>% 
+    mutate(Parameter = ifelse(str_ends(string = Parameter, pattern = "_se"), "", Parameter),
+           Parameter = case_when(
+               Parameter == "gamma_income" ~ "Education",
+               Parameter == "delta_income_age" ~ "Age",
+               Parameter == "delta_income_age_squared" ~ "Age$^2$",
+               Parameter == "delta_income_wealth" ~ "Wealth",
+               Parameter == "delta_income_female" ~ "Female",
+               Parameter == "delta_income_coloured" ~ "Coloured",
+               Parameter == "delta_income_asian" ~ "Asian/Indian",
+               Parameter == "delta_income_white" ~ "White",
+               Parameter == "delta_income_educ_squared" ~ "Education$^2$",
+               Parameter == "u_consc" ~ "Conscientiousness std dev",
+               Parameter == "u_educ" ~ "Education std dev",
+               Parameter == "u_income" ~ "Income std dev",
+               Parameter == "u_num" ~ "Numeracy score std dev",
+               TRUE ~ Parameter
+           )) %>% 
+    mutate(across(everything(), ~ coalesce(.x, "")))
+
+write_rds(sim_totinc_num_paper,
+          file = "./output/sim_totinc_num_paper.rds")
+
+```
+
+<!-- # Nonparametric estimation -->
+
+<!-- Here I just play around with a few potential non-parametric stuffs -->
+
+<!-- ```{r} -->
+<!-- np_df_clean <- test_ols_wages[is.finite(test_ols_wages$consc_flipped) & -->
+<!--                is.finite(test_ols_wages$w4_best_edu) & -->
+<!--                is.finite(test_ols_wages$l_w4_wages), ] -->
+
+
+<!-- # Fit a 2D LOESS (nonparametric) model -->
+<!-- fit <- loess(l_w4_wages ~ consc_flipped * w4_best_edu, data = np_df_clean, span = 0.5) -->
+
+<!-- # Create a grid of values -->
+<!-- pi_seq  <- seq(min(np_df_clean$consc_flipped), max(np_df_clean$consc_flipped), length = 50) -->
+<!-- inc_seq <- seq(min(np_df_clean$w4_best_edu), max(np_df_clean$w4_best_edu), length = 50) -->
+
+<!-- grid <- expand.grid( -->
+<!--   consc_flipped   = pi_seq, -->
+<!--   w4_best_edu = inc_seq -->
+<!-- ) -->
+
+<!-- # prediction surface -->
+<!-- Z <- matrix( -->
+<!--   predict(fit, newdata = grid), -->
+<!--   nrow = length(pi_seq), -->
+<!--   ncol = length(inc_seq), -->
+<!--   byrow = FALSE -->
+<!-- ) -->
+
+
+<!-- # Plotly 3D surface -->
+<!-- lowess_plot <- plot_ly() %>% -->
+<!--   add_surface( -->
+<!--     x = pi_seq, -->
+<!--     y = inc_seq, -->
+<!--     z = Z, -->
+<!--     showscale = TRUE -->
+<!--   ) %>% -->
+<!--   layout( -->
+<!--       scene = list( -->
+<!--           xaxis = list(title = "Conscientiousness"), -->
+<!--           yaxis = list(title = "Education"), -->
+<!--           zaxis = list(title = "Log(Wages)") -->
+<!--           ), -->
+<!--     font = list( -->
+<!--         family = "CMU Serif", -->
+<!--         size = 12, -->
+<!--         color = "black" -->
+<!--     ) -->
+<!--   ) -->
+<!-- ``` -->
+
+
+<!-- # Make summary stats output -->
+
+
+<!-- # ```{r} -->
+<!-- # test_ols_wages %>%  -->
+<!-- #     left_join(y = test_ols_numeracy %>%  -->
+<!-- #                   select(pid, numeracy_score), by = "pid") %>%  -->
+<!-- #     select(w4_best_edu, l_total_inc, consc_flipped, l_w4_wages, numeracy_score) %>%  -->
+<!-- #     pivot_longer(everything(), names_to = "variable", values_to = "value") %>%  -->
+<!-- #     ggplot(aes(x = value)) + -->
+<!-- #     geom_histogram(aes(y = after_stat(density)), bins = 30, -->
+<!-- #                  fill = "grey70", colour = "white") + -->
+<!-- #     geom_density(linewidth = 0.8) + -->
+<!-- #     facet_wrap(~ variable, scales = "free", ncol = 3) + -->
+<!-- #     labs(x = NULL, y = "Density") + -->
+<!-- #     ggthemes::theme_economist() -->
+<!-- #  -->
+<!-- # ``` -->
 

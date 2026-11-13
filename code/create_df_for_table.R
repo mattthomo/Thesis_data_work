@@ -17,9 +17,9 @@ create_df_for_table <- function(results, path) {
             term = rep(rownames(coefs), each = 2),
             stat_type = rep(c("coef", "se"), length(rownames(coefs))),
             value = c(rbind(
-                paste0(sprintf("%.3f", coefs[, 1]),
+                paste0(sprintf("%.4f", coefs[, 1]),
                        sapply(coefs[, 4], add_stars)),
-                paste0("(", sprintf("%.3f", coefs[, 2]), ")")
+                paste0("(", sprintf("%.4f", coefs[, 2]), ")")
             )),
             model = paste0("Model_", i)
         )

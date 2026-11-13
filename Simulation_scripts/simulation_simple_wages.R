@@ -447,8 +447,8 @@ results_final_simple <- data.frame(
             p_value < 0.05  ~ "$^{*}$",
             TRUE            ~ ""
         ),
-        estimate_stars = paste0(round(estimate, 3), stars),
-        se = paste0("(",round(se, 3),")")
+        estimate_stars = paste0(sprintf("%.4f", estimate), stars),
+        se = paste0("(",sprintf("%.4f", se),")")
     ) %>%
     select(parameter, estimate_stars, se) %>%
     mutate(row = row_number()) %>%
@@ -462,11 +462,19 @@ results_final_simple <- data.frame(
         Type = factor(Type, levels = c("Estimate", "se"))
     ) %>%
     fill(parameter, .direction = "down") %>%
-    mutate(is_error_sd = parameter %in% c("u_consc", "u_educ", "u_wages")) %>%
-    filter(!(row %in% c(6,7,8) & is_error_sd == FALSE)) %>%
-    mutate(order = ifelse(is_error_sd, 1, 0)) %>%
-    arrange(order, row) %>%
-    select(-order, -is_error_sd, -row, -Type)
+    mutate(param_filled = parameter,
+           param_filled = ifelse(param_filled == "", NA, param_filled)) %>%
+    fill(param_filled, .direction = "down") %>%      # propagate name down to its se row
+    mutate(param_filled = case_when(
+        Type == "se" ~ paste0(param_filled, "_se"),
+        Type == NA ~ parameter,
+        TRUE ~ param_filled
+    )) %>%
+    arrange(row) %>%                  # FALSE (non-error) sorts before TRUE
+    select(param_filled, Value, row) %>%
+    mutate(is_row_sd = str_starts(param_filled, "u_")) %>%
+    arrange(is_row_sd, row) %>%
+    select(param_filled, Value)
 
 
 print(results_final_simple)
