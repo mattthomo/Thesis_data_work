@@ -32,6 +32,7 @@ sim_function_controls_num <- function(par, n, target_coefs, weights){
 
 
     library(tidyverse)
+    library(here)
 
     set.seed(123456)
 
@@ -188,8 +189,9 @@ sim_function_controls_num <- function(par, n, target_coefs, weights){
         cbind(reg_results1, reg_results2)
 
 
-    observed_moments_df <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/observed_moments_controls_num.rds') # call in the df with the target values of the observed moments and coefficients
+    # observed_moments_df <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/observed_moments_controls_num.rds') # call in the df with the target values of the observed moments and coefficients
 
+    observed_moments_df <- readRDS(here("output", "observed_moments_controls_num.rds"))
 
     loss_df <- sim_results %>%
         bind_rows(observed_moments_df) %>%
@@ -375,6 +377,7 @@ parallelExport(
 # also load required packages on each worker
 parallelLibrary("tidyverse")
 parallelLibrary("mlrMBO")
+parallelLibrary("here")
 
 set.seed(427292, "L'Ecuyer")
 result <- mbo(
@@ -439,6 +442,7 @@ parallelExport(
 # also load required packages on each worker
 parallelLibrary("tidyverse")
 parallelLibrary("mlrMBO")
+parallelLibrary("here")
 
 set.seed(427292, "L'Ecuyer")
 result <- mbo(

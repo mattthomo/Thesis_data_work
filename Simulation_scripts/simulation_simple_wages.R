@@ -21,6 +21,7 @@ sim_function_reg_wages <- function(par, n, target_coefs, weights){
 
 
     library(tidyverse)
+    library(here)
 
     set.seed(123456)
 
@@ -108,7 +109,9 @@ sim_function_reg_wages <- function(par, n, target_coefs, weights){
         bind_cols(sim_results)
 
 
-    observed_moments_df <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/observed_tab_wages.rds')
+    # observed_moments_df <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/observed_tab_wages.rds')
+
+    observed_moments_df <- readRDS(here("output", "observed_tab_wages.rds"))
 
     loss_df <- comparison_df %>%
         bind_rows(observed_moments_df) %>%
@@ -245,6 +248,7 @@ parallelExport(
 # also load required packages on each worker
 parallelLibrary("tidyverse")
 parallelLibrary("mlrMBO")
+parallelLibrary("here")
 
 set.seed(427292, "L'Ecuyer")
 result <- mbo(
@@ -317,6 +321,7 @@ parallelExport(
 # also load required packages on each worker
 parallelLibrary("tidyverse")
 parallelLibrary("mlrMBO")
+parallelLibrary("here")
 
 set.seed(427292, "L'Ecuyer")
 result <- mbo(
