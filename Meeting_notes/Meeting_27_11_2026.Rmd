@@ -1,0 +1,63 @@
+---
+title: "Meeting_27_11_2026"
+output: github_document
+---
+
+
+```{r Load packages and data, include=FALSE}
+library(tidyverse) 
+library(stargazer)
+test_ols_wages <- readRDS(file = "~/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/test_ols_wages_df.rds")
+```
+
+
+```{r}
+
+test1 <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + w4_educ_squared,
+              data = test_ols_wages)
+
+test2 <- lm(l_w4_wages ~
+                w4_best_edu + 
+                consc_flipped + 
+                w4_educ_squared + 
+                w1_age + age_sq + 
+                #w4_best_gen + 
+                w4_best_race,
+              data = test_ols_wages)
+
+test3 <- lm(l_w4_wages ~
+                w4_best_edu + 
+                consc_flipped + 
+                w4_educ_squared + 
+                w1_age + # 
+                #w4_best_gen + 
+                w4_best_race,
+              data = test_ols_wages)
+
+test4 <- lm(l_w4_wages ~
+                w4_best_edu + 
+                consc_flipped + 
+                w4_educ_squared + 
+                ## 
+                #w4_best_gen + 
+                w4_best_race,
+              data = test_ols_wages)
+
+test5 <- lm(l_w4_wages ~
+                w4_best_edu + 
+                consc_flipped + 
+                w4_educ_squared + 
+                w1_age +
+                age_sq +
+                w4_best_gen +
+                w4_best_race +
+                wealth_index_famd,
+              data = test_ols_wages)
+
+summary(test1)
+summary(test2)
+summary(test3)
+summary(test4)
+summary(test5)
+```
+

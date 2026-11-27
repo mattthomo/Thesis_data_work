@@ -547,6 +547,10 @@ control5 <- lm_robust(data = test_ols,
 control6 <- lm(data = test_ols,
                l_total_inc ~ consc_flipped + w4_best_edu + w4_educ_squared + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
 
+control7 <- lm(data = test_ols,
+               l_total_inc ~ consc_flipped + w4_best_edu + w4_educ_squared )
+
+summary(control7)
 
 # now add conscientiousness measure
 
@@ -1160,6 +1164,10 @@ observed_moments_df_wages <- test_ols_wages %>%
 sim_ols_wages <- lm(l_w4_wages ~ w4_best_edu + consc_flipped,
               data = test_ols_wages)
 
+lm_wages_test <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + w4_educ_squared,
+              data = test_ols_wages)
+
+summary(lm_wages_test)
 # extract R-squared from wages regression
 r_square_df1_wages <- summary(sim_ols_wages)
 
