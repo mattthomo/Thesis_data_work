@@ -372,7 +372,7 @@ optimal_par <- as.numeric(unlist(mbo_results_simple_wages$Value))
 for (i in 1:n_boots) {
 
     # resample true data with replacement
-    boot_df <- test_ols_wages[sample(nrow(test_ols_wages), replace = TRUE), ]
+    boot_df <- test_ols_numeracy[sample(nrow(test_ols_numeracy), replace = TRUE), ]
 
     # recompute target moments from bootstrapped data
     boot_lm1 <- lm(w4_best_edu ~ consc_flipped, data = boot_df)

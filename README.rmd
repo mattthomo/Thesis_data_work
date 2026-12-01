@@ -233,23 +233,37 @@ pca_scores2 <- pca_results$x
 
 clean_w1$consc_imput <- pca_scores2[,1]
 
-# This next code helps to explain what values of conscientiousness mean
-# Negative signs in each means that lower scores of these variables translates to higher PCs. This warrants flipping the sign of the measure for more easier interpretation
+# This following code was provided in the feedback document dated 27 November to record imputations and to standardise the conscientiousness scores
+
+items <- clean_w1[c(
+"w1_a_hllfexer", "w1_a_emohope",
+"w1_a_edintter", "w1_a_hllfsmk"
+)]
+names(items) <- c("exercise", "hope", "planning", "smoking")
+items <- as.data.frame(lapply(items, function(x) {
+x <- as.numeric(haven::zap_labels(x))
+x[x < 0] <- NA_real_
+x
+}))
+items$planning <- 3 - items$planning # Yes now exceeds No
+
+pca_fit <- withr::with_seed(123456L, {
+rank <- missMDA::estim_ncpPCA(items)
+filled <- missMDA::imputePCA(items, ncp = rank$ncp)
+list(rank = rank$ncp, filled = filled,
+pca = prcomp(filled$completeObs, scale. = TRUE))
+})
+score <- pca_fit$pca$x[, 1]
+anchor <- -items$exercise # More frequent exercise is higher.
+r <- cor(score, anchor, use = "complete.obs")
+stopifnot(is.finite(r), r != 0)
+if (r < 0) score <- -score
+score <- as.numeric(scale(score))
+consc_scores <- data.frame(pid = clean_w1$pid, consc_z = score)
+stopifnot(!anyDuplicated(consc_scores$pid))
+stopifnot(abs(mean(score)) < 1e-8, abs(sd(score) - 1) < 1e-8)
 
 
-pca_table <- as.data.frame(pca_results$rotation[,1]) %>% 
-    rownames_to_column("variable") %>%
-    rename("PC1" = 2) %>% 
-    mutate(
-        variable = case_when(
-            str_detect(variable, "w1_a_hllfex") ~ "Exercise",
-            str_detect(variable, "w1_a_emohope") ~ "Emotional hope",
-            str_detect(variable, "w1_a_edter") ~ "Planning tertiary education",
-            str_detect(variable, "w1_a_hllfsmk") ~ "Smoked",
-            TRUE ~ variable),
-        PC1 = sprintf("%.3f", PC1))
-
-write_rds(pca_table, "./output/pca_app.rds")
 ```
 
 # Run preliminary OLS for proposal
@@ -327,65 +341,65 @@ joined_w1_w4_best <- joined_w1_w4_best %>%
                                                                   0))
 
 
-ols1 <- lm_robust(w4_employed ~ w1_a_consc 
-                  + as.factor(w4_best_gen) + as.factor(w4_best_race) + l_total_assets_pc,
-                   data = joined_w1_w4_best)
+# ols1 <- lm_robust(w4_employed ~ w1_a_consc 
+#                   + as.factor(w4_best_gen) + as.factor(w4_best_race) + l_total_assets_pc,
+#                    data = joined_w1_w4_best)
+# 
+# ols1impute <- lm_robust(w4_employed ~ w1_consc_imput 
+#                   + as.factor(w4_best_gen) + as.factor(w4_best_race) + l_total_assets_pc,
+#                    data = joined_w1_w4_best)
 
-ols1impute <- lm_robust(w4_employed ~ w1_consc_imput 
-                  + as.factor(w4_best_gen) + as.factor(w4_best_race) + l_total_assets_pc,
-                   data = joined_w1_w4_best)
-
-
-quick_print(ols1)
-quick_print(ols1impute)
+# 
+# quick_print(ols1)
+# quick_print(ols1impute)
 
 # Create a tibble with estimates, p-values, and significance stars
 
-table_1 <- tidy(ols1) %>%
-  filter(!is.na(estimate)) %>%  # remove dropped coefficients
-  mutate(
-    stars = case_when(
-      p.value < 0.001 ~ "***",
-      p.value < 0.01  ~ "**",
-      p.value < 0.05  ~ "*",
-      p.value < 0.1   ~ ".",
-      TRUE            ~ ""
-    ),
-    estimate = round(estimate, 3),
-    estimate = paste0(estimate, stars),
-    std.error = round(std.error, 3),
-    p.value = signif(p.value, 3),
-    std.error = paste0("(", std.error, ")")
-  ) %>%
-  select(term, estimate, std.error, p.value) 
-
-write_rds(table_1, "./output/tab1.rds")
-
- 
- ols2 <- lm(l_total_inc ~ w1_a_consc + w4_best_gen + w4_best_race + l_total_assets_pc,
-                  data = joined_w1_w4_best)
-
- table_2 <- tidy(ols2) %>%
-  filter(!is.na(estimate)) %>%  # remove dropped coefficients
-  mutate(
-    stars = case_when(
-      p.value < 0.001 ~ "***",
-      p.value < 0.01  ~ "**",
-      p.value < 0.05  ~ "*",
-      p.value < 0.1   ~ ".",
-      TRUE            ~ ""
-    ),
-    estimate = round(estimate, 3),
-    estimate = paste0(estimate, stars),
-    std.error = round(std.error, 3),
-    p.value = signif(p.value, 3),
-    std.error = paste0("(", std.error, ")")
-  ) %>%
-  select(term, estimate, std.error, p.value) 
- 
- write_rds(table_2, "./output/tab2.rds")
- 
-summary(ols2)
+# table_1 <- tidy(ols1) %>%
+#   filter(!is.na(estimate)) %>%  # remove dropped coefficients
+#   mutate(
+#     stars = case_when(
+#       p.value < 0.001 ~ "***",
+#       p.value < 0.01  ~ "**",
+#       p.value < 0.05  ~ "*",
+#       p.value < 0.1   ~ ".",
+#       TRUE            ~ ""
+#     ),
+#     estimate = round(estimate, 3),
+#     estimate = paste0(estimate, stars),
+#     std.error = round(std.error, 3),
+#     p.value = signif(p.value, 3),
+#     std.error = paste0("(", std.error, ")")
+#   ) %>%
+#   select(term, estimate, std.error, p.value) 
+# 
+# write_rds(table_1, "./output/tab1.rds")
+# 
+#  
+#  ols2 <- lm(l_total_inc ~ w1_a_consc + w4_best_gen + w4_best_race + l_total_assets_pc,
+#                   data = joined_w1_w4_best)
+# 
+#  table_2 <- tidy(ols2) %>%
+#   filter(!is.na(estimate)) %>%  # remove dropped coefficients
+#   mutate(
+#     stars = case_when(
+#       p.value < 0.001 ~ "***",
+#       p.value < 0.01  ~ "**",
+#       p.value < 0.05  ~ "*",
+#       p.value < 0.1   ~ ".",
+#       TRUE            ~ ""
+#     ),
+#     estimate = round(estimate, 3),
+#     estimate = paste0(estimate, stars),
+#     std.error = round(std.error, 3),
+#     p.value = signif(p.value, 3),
+#     std.error = paste0("(", std.error, ")")
+#   ) %>%
+#   select(term, estimate, std.error, p.value) 
+#  
+#  write_rds(table_2, "./output/tab2.rds")
+#  
+# summary(ols2)
 ```
 
 
@@ -422,12 +436,33 @@ ols_df <- ols_df %>%
     left_join(w4_best %>% select(pid, w4_best_edu),
               by = "pid") %>% 
     nids_miss("w4_best_edu") %>% 
-    mutate(w4_best_edu = ifelse(w4_best_edu == 24,
-                                NA,
-                                w4_best_edu)) %>%  # code those who reported "Other" for level of educ as missing
-    mutate(w1_best_edu = ifelse(w4_best_edu == 25,
-                                0,
-                                w4_best_edu + 1)) %>% 
+    
+# Coding education variable
+    # Grades R - 12: Value follows same year of schooling
+    # NTC 1 & 2: Coded as 11
+    # NTC 3: Coded as 12 (as has same qualification level as matric)
+    # Certificate or Diploma not requiring matric: Coded as 11
+    # Certificate or Diploma requiring matric: Coded as 13
+    # Bachelors Degree: 15
+    # Bachelors and Diploma: 15
+    # Honours: 16
+    # Masters/Doctorate: 20
+    # Other: n/a
+    # No schooling: 0
+
+    mutate(w4_best_edu = case_when(
+        w4_best_edu == 13 | w4_best_edu == 14 ~ 11,
+        w4_best_edu == 15 ~ 12,
+        w4_best_edu == 16 | w4_best_edu == 17 ~ 11,
+        w4_best_edu == 18 | w4_best_edu == 19 ~ 13,
+        w4_best_edu == 20 ~ 15,
+        w4_best_edu == 21 ~ 15,
+        w4_best_edu == 22 ~ 16,
+        w4_best_edu == 23 ~ 20,
+        w4_best_edu == 24 ~ NA,
+        w4_best_edu == 25 ~ 0,
+        TRUE ~ w4_best_edu
+    )) %>% 
     mutate(w1_educ_squared = w1_best_edu^2) %>% 
     mutate(w4_educ_squared = w4_best_edu^2)
 
@@ -502,11 +537,11 @@ ols_df <- ols_df %>%
 ```{r}
 
 test_ols <- ols_df %>% 
-    mutate(consc_flipped = w1_consc_imput * -1) %>% # flipped conscientiousness measure after examining PCA loadings and directions
+    left_join(consc_scores, by = "pid") %>% 
+    rename(`consc_flipped` = `consc_z`) %>% # keep naming convention 
     left_join(y = w4_best %>% select(pid, w4_best_age_yrs), by = "pid") %>% 
     mutate(w4_age_squared = w4_best_age_yrs^2)
 
-write_rds(test_ols, file = "./output/test_ols.rds")
 
 
 # Simple models
@@ -584,6 +619,10 @@ Want to see if conscientiousness explains educ and if educ's inclusion into the 
 educ_ols_simp <- lm(data = test_ols, 
                     w4_best_edu ~ consc_flipped)
 
+# save model to be called into simulation scripts
+write_rds(x = educ_ols_simp,
+          file = "./output/educ_ols_simp_mod.rds")
+
 educ_ols_multi <- lm(data = test_ols, 
                      w4_best_edu ~ consc_flipped + as.factor(w4_best_gen) + as.factor(w4_best_race) + wealth_index_famd)
 
@@ -625,6 +664,9 @@ test_ols <- test_ols %>%
     race_white    = as.numeric(w4_best_race == "White"),
     gender_female = as.numeric(w4_best_gen  == "Female")
   )
+
+
+write_rds(test_ols, file = "./output/test_ols.rds")
 
 # check where missings are
 colSums(is.na(test_ols))
@@ -852,6 +894,9 @@ observed_moments_df <- test_ols %>%
 sim_ols <- lm(l_total_inc ~ w4_best_edu + consc_flipped,
               data = test_ols)
 
+write_rds(sim_ols,
+          file = "./output/sim_ols_mod.rds")
+
 r_square_df1 <- summary(sim_ols)
 
 r_square_df2 <- summary(educ_ols_simp)
@@ -868,6 +913,9 @@ observed_coefficients_df <- as.data.frame(educ_ols_simp$coefficients) %>%
 
 sim_ols_inter <- lm(data = test_ols,
                l_total_inc ~ w4_best_edu + consc_flipped + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+write_rds(sim_ols_inter,
+          file = "./output/sim_ols_inter_mod.rds")
 
 r_square_4 <- summary(sim_ols_inter)
 
@@ -905,6 +953,9 @@ observed_moments_inter_df <- test_ols %>%
 
 sim_ols_controls <- lm(data = test_ols,
                l_total_inc ~ w4_best_edu + consc_flipped + w4_educ_squared + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+write_rds(sim_ols_controls,
+          file = "./output/sim_ols_controls_mod.rds")
 
 r_square_3 <- summary(sim_ols_controls)
 
@@ -966,12 +1017,18 @@ observed_df_alles_targets <- observed_df_alles %>%
 
 target_values_simple <- observed_df_alles_targets$Value
 
+write_rds(target_values_simple,
+          file = "./output/target_values_simple.rds")
+
 observed_df_alles_targets_inter <- observed_moments_inter_df %>% 
     pivot_longer(cols = everything(),
                  names_to = "Parameter",
                  values_to = "Value")
 
 target_values_inter <- observed_df_alles_targets_inter$Value
+
+write_rds(target_values_inter,
+          file = "./output/target_values_inter.rds")
 
 observed_df_alles_targets_controls <- observed_moments_controls_df %>% 
     pivot_longer(cols = everything(),
@@ -980,7 +1037,8 @@ observed_df_alles_targets_controls <- observed_moments_controls_df %>%
 
 target_values_controls <- observed_df_alles_targets_controls$Value
 
- 
+write_rds(target_values_controls,
+          file = "./output/target_values_controls.rds") 
 
 std_errors_full_ols <- as.data.frame(summary(sim_ols_controls)$coefficients[, "Std. Error"])  %>% 
     rename("Std_error" = 1) %>% 
@@ -1109,6 +1167,9 @@ test_ols_wages <- test_ols %>%
     mutate(l_w4_wages = log(w4_a_em1pay)) %>% 
     mutate(l_w4_wages = ifelse(l_w4_wages == "-Inf", NA, l_w4_wages))
 
+write_rds(test_ols_wages,
+          file = "./output/test_ols_wages_df.rds")
+
 
 simple_ols1_wages <- lm(data = test_ols_wages,
                   l_w4_wages ~ consc_flipped)
@@ -1164,6 +1225,8 @@ observed_moments_df_wages <- test_ols_wages %>%
 sim_ols_wages <- lm(l_w4_wages ~ w4_best_edu + consc_flipped,
               data = test_ols_wages)
 
+write_rds(test_ols_wages, file = "./output/sim_ols_wages_mod.rds")
+
 lm_wages_test <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + w4_educ_squared,
               data = test_ols_wages)
 
@@ -1186,11 +1249,17 @@ observed_coefficients_df_wages <- as.data.frame(educ_ols_simp$coefficients) %>%
 sim_ols_inter_wages <- lm(data = test_ols_wages,
                l_w4_wages ~ w4_best_edu + consc_flipped + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
 
+write_rds(sim_ols_inter_wages,
+          file = "./output/sim_ols_inter_wages_mod.rds")
+
 r_square_4_wages <- summary(sim_ols_inter_wages)
 
 # run regression of wages, but now with all controls
 sim_ols_controls_wages <- lm(data = test_ols_wages,
                l_w4_wages ~ w4_best_edu + consc_flipped + w4_educ_squared + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+write_rds(sim_ols_controls_wages,
+          file = "./output/sim_ols_controls_wages_mod.rds")
 
 # extract R-squared for model
 r_square_3_wages <- summary(sim_ols_controls_wages)
@@ -1293,6 +1362,9 @@ observed_df_alles_targets_wages <- observed_df_alles_wages %>%
 # create object of target values to be used in simulation script for simple model
 target_values_simple_wages <- observed_df_alles_targets_wages$Value
 
+write_rds(target_values_simple_wages,
+          file = )
+
 # get df for intermediate into longer format
 observed_df_alles_targets_inter_wages <- observed_moments_inter_df_wages %>% 
     pivot_longer(cols = everything(),
@@ -1302,6 +1374,9 @@ observed_df_alles_targets_inter_wages <- observed_moments_inter_df_wages %>%
 # create object of target values to be used in simulation script for intermediate model
 target_values_inter_wages <- observed_df_alles_targets_inter_wages$Value
 
+write_rds(target_values_inter_wages,
+          file = "./output/target_values_inter_wages.rds")
+
 # get df for model with controls into longer format
 observed_df_alles_targets_controls_wages <- observed_moments_controls_df_wages %>% 
     pivot_longer(cols = everything(),
@@ -1310,6 +1385,9 @@ observed_df_alles_targets_controls_wages <- observed_moments_controls_df_wages %
 
 # create object of target values to be used in simulation script for full model
 target_values_controls_wages <- observed_df_alles_targets_controls_wages$Value
+
+write_rds(target_values_controls_wages,
+          file = "./output/target_values_control_wages.rds")
 
 # extract std errors from regressions to be used in the weights of simulation
 std_errors_full_ols_wages <- as.data.frame(summary(sim_ols_controls_wages)$coefficients[, "Std. Error"])  %>% 
@@ -1679,6 +1757,9 @@ test_ols_numeracy <- test_ols_wages %>%
                   select(pid, w1_numzscore),
               by = "pid") %>% 
     rename("numeracy_score" = "w1_numzscore")
+
+write_rds(test_ols_numeracy,
+          file = "./output/test_ols_numeracy_df.rds")
 ```
 
 
@@ -1841,8 +1922,14 @@ observed_moments_df_num <- test_ols_numeracy %>%
 sim_ols_num <- lm(l_total_inc ~ w4_best_edu + consc_flipped + numeracy_score,
               data = test_ols_numeracy)
 
+write_rds(sim_ols_num,
+          file = "./output/sim_ols_num_mod.rds")
+
 educ_ols_simp_num <- lm(w4_best_edu ~ consc_flipped + numeracy_score,
                         data = test_ols_numeracy)
+
+write_rds(educ_ols_simp_num,
+          file = "./output/educ_ols_simp_num_mod.rds")
 
 r_square_df1_num <- summary(sim_ols_num)
 
@@ -1858,6 +1945,9 @@ observed_coefficients_df_num <- as.data.frame(educ_ols_simp_num$coefficients) %>
 
 sim_ols_inter_num <- lm(data = test_ols_numeracy,
                l_total_inc ~ w4_best_edu + consc_flipped + numeracy_score + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+write_rds(sim_ols_inter_num,
+          file = "./output/sim_ols_inter_num_mod.rds")
 
 r_square_4_num <- summary(sim_ols_inter_num)
 
@@ -1896,6 +1986,9 @@ observed_moments_inter_df_num <- test_ols_numeracy %>%
 
 sim_ols_controls_num <- lm(data = test_ols_numeracy,
                l_total_inc ~ w4_best_edu + consc_flipped + numeracy_score + w4_educ_squared + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+write_rds(sim_ols_controls_num,
+          file = "./output/sim_ols_controls_num_mod.rds")
 
 r_square_3_num <- summary(sim_ols_controls_num)
 
@@ -1962,6 +2055,9 @@ observed_df_alles_targets_num <- observed_df_alles_num %>%
 
 target_values_simple_num <- observed_df_alles_targets_num$Value
 
+write_rds(target_values_simple_num,
+          file = "./output/target_values_simple_num.rds")
+
 # get target values for model without educ-squared
 
 observed_df_alles_targets_inter_num <- observed_moments_inter_df_num %>% 
@@ -1971,6 +2067,9 @@ observed_df_alles_targets_inter_num <- observed_moments_inter_df_num %>%
 
 target_values_inter_num <- observed_df_alles_targets_inter_num$Value
 
+write_rds(target_values_inter_num,
+          file = "./output/target_values_inter_num.rds")
+
 # get target values for model with all controls
 observed_df_alles_targets_controls_num <- observed_moments_controls_df_num %>% 
     pivot_longer(cols = everything(),
@@ -1979,7 +2078,8 @@ observed_df_alles_targets_controls_num <- observed_moments_controls_df_num %>%
 
 target_values_controls_num <- observed_df_alles_targets_controls_num$Value
 
- 
+ write_rds(target_values_controls_num,
+           file = "./output/target_values_controls_num.rds")
 
 std_errors_full_ols_num <- as.data.frame(summary(sim_ols_controls_num)$coefficients[, "Std. Error"])  %>% 
     rename("Std_error" = 1) %>% 
@@ -2042,6 +2142,9 @@ observed_moments_df_num_wages <- test_ols_numeracy %>%
 sim_ols_num_wages <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + numeracy_score,
               data = test_ols_numeracy)
 
+write_rds(sim_ols_num_wages,
+          file = "./output/sim_ols_num_wages_mod.rds")
+
 educ_ols_simp_num <- lm(w4_best_edu ~ consc_flipped + numeracy_score,
                         data = test_ols_numeracy)
 
@@ -2061,6 +2164,9 @@ observed_coefficients_df_num_wages <- as.data.frame(educ_ols_simp_num$coefficien
 
 sim_ols_inter_num_wages <- lm(data = test_ols_numeracy,
                l_w4_wages ~ w4_best_edu + consc_flipped + numeracy_score + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+write_rds(sim_ols_inter_num_wages,
+          file = "./output/sim_ols_inter_num_wages_mod.rds")
 
 r_square_4_num_wages <- summary(sim_ols_inter_num_wages)
 
@@ -2100,6 +2206,9 @@ observed_moments_inter_df_num_wages <- test_ols_numeracy %>%
 # ols model with all controls
 sim_ols_controls_num_wages <- lm(data = test_ols_numeracy,
                l_w4_wages ~ w4_best_edu + consc_flipped + numeracy_score + w4_educ_squared + w1_age + age_sq + w4_best_gen + w4_best_race + wealth_index_famd)
+
+write_rds(sim_ols_controls_num_wages,
+          file = "./output/sim_ols_controls_num_wages_mod.rds")
 
 r_square_3_num_wages <- summary(sim_ols_controls_num_wages)
 
@@ -2174,6 +2283,9 @@ observed_df_alles_targets_inter_num_wages <- observed_moments_inter_df_num_wages
 
 target_values_inter_num_wages <- observed_df_alles_targets_inter_num_wages$Value
 
+write_rds(target_values_inter_num_wages,
+          file = "./output/target_values_inter_num_wages.rds")
+
 observed_df_alles_targets_controls_num_wages <- observed_moments_controls_df_num_wages %>% 
     pivot_longer(cols = everything(),
                  names_to = "Parameter",
@@ -2181,7 +2293,8 @@ observed_df_alles_targets_controls_num_wages <- observed_moments_controls_df_num
 
 target_values_controls_num_wages <- observed_df_alles_targets_controls_num_wages$Value
 
- 
+ write_rds(target_values_controls_num_wages,
+           file = "./output/target_values_controls_num_wages.rds")
 
 std_errors_full_ols_num_wages <- as.data.frame(summary(sim_ols_controls_num_wages)$coefficients[, "Std. Error"])  %>% 
     rename("Std_error" = 1) %>% 
