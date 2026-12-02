@@ -208,7 +208,7 @@ obj_fun <- makeSingleObjectiveFunction(
 
 mbo_ctrl <- makeMBOControl()
 mbo_ctrl <- setMBOControlInfill(mbo_ctrl, crit = crit.ei)      # expected improvement
-mbo_ctrl <- setMBOControlTermination(mbo_ctrl, iters = 50, max.evals = 50L) # iterations
+mbo_ctrl <- setMBOControlTermination(mbo_ctrl, iters = 1000, max.evals = 1000L) # iterations
 
 
 ### Initial values and random design generation ####

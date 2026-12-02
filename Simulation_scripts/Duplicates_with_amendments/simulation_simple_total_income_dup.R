@@ -427,6 +427,7 @@ for (i in seq_len(n_boots)) {
     boot_params[i, ] <- boot_result$par
     cat("Bootstrap iteration", i, "of", n_boots, "complete\n")
 }
+
 # After the loop; save this before enforcing acceptance:
 saveRDS(list(parameters = boot_params, diagnostics = diagnostics,
              indices = boot_indices),

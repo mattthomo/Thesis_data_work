@@ -2,7 +2,7 @@
 
 # Data frames from observed data used for linear regressions
 
-test_ols <- readRDS(file = "./output/test_ols.rds")
+test_ols <- readRDS(file = "./output/test_ols_df.rds")
 
 test_ols_wages <- readRDS(file = "./output/test_ols_wages_df.rds")
 

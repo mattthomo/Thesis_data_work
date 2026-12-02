@@ -666,7 +666,7 @@ test_ols <- test_ols %>%
   )
 
 
-write_rds(test_ols, file = "./output/test_ols.rds")
+write_rds(test_ols, file = "./output/test_ols_df.rds")
 
 # check where missings are
 colSums(is.na(test_ols))
@@ -1225,7 +1225,7 @@ observed_moments_df_wages <- test_ols_wages %>%
 sim_ols_wages <- lm(l_w4_wages ~ w4_best_edu + consc_flipped,
               data = test_ols_wages)
 
-write_rds(test_ols_wages, file = "./output/sim_ols_wages_mod.rds")
+write_rds(sim_ols_wages, file = "./output/sim_ols_wages_mod.rds")
 
 lm_wages_test <- lm(l_w4_wages ~ w4_best_edu + consc_flipped + w4_educ_squared,
               data = test_ols_wages)
@@ -1363,7 +1363,7 @@ observed_df_alles_targets_wages <- observed_df_alles_wages %>%
 target_values_simple_wages <- observed_df_alles_targets_wages$Value
 
 write_rds(target_values_simple_wages,
-          file = )
+          file = "./output/target_values_simple_wages.rds")
 
 # get df for intermediate into longer format
 observed_df_alles_targets_inter_wages <- observed_moments_inter_df_wages %>% 
@@ -2275,6 +2275,8 @@ observed_df_alles_targets_num_wages <- observed_df_alles_num_wages %>%
                  values_to = "Value")
 
 target_values_simple_num_wages <- observed_df_alles_targets_num_wages$Value
+
+write_rds(target_values_simple_num_wages, file = "./output/target_values_simple_num_wages.rds")
 
 observed_df_alles_targets_inter_num_wages <- observed_moments_inter_df_num_wages %>% 
     pivot_longer(cols = everything(),
