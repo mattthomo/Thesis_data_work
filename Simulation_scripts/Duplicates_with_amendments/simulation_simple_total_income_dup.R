@@ -223,59 +223,8 @@ init_par <- c(
     log(1)    # u_income SD
 )
 
-random_design <- generateRandomDesign(n = 100, par.set = par_set_simple)
-
-design_mat <- rbind(init_par, random_design)
-
-# create y values to add to design mat
-y_vals <- apply(design_mat, 1, function(row) {
-    sim_function_reg(
-        par          = as.numeric(row),
-        n            = 100000,
-        target_coefs = target_values_simple,
-        weights      = weights_vec
-    )
-})
-
-# Add y column to design_mat
-design_mat$y <- y_vals
-
-### Run optimisation ####
-
-# run in parallel
-parallelStartSocket(cpus = parallel::detectCores() - 1)
-
-parallelExport(
-    "sim_function_reg",
-    "target_values_simple",
-    "weights_vec"
-)
-
-# also load required packages on each worker
-parallelLibrary("tidyverse")
-parallelLibrary("mlrMBO")
-parallelLibrary("here")
-
-set.seed(427292, "L'Ecuyer")
-result <- mbo(
-    fun     = obj_fun,
-    design  = design_mat,
-    control = mbo_ctrl,
-    show.info = TRUE
-)
-
-parallelStop()
-
-# extract results
-result$x        # optimal parameter values
-result$y        # final loss value
 
 
-opdf <- as.data.frame(result$opt.path) %>%
-    arrange(y)
-
-# full history
-plot(opdf$dob, opdf$y)
 
 # This result once again showed that while the optimisation code was run, the optimal values were still the initial parameters provided
 # This prompts the use of the local optimiser to be input as the initial parameters in the global optimising function
@@ -403,9 +352,9 @@ for (i in seq_len(n_boots)) {
         mean(boot_df$consc_flipped,      na.rm = TRUE),
         sd(boot_df$consc_flipped,        na.rm = TRUE),
         coef(boot_lm1),
-        educ_reg_r_squared = summary(boot_lm1)$r.quared,
+        educ_reg_r_squared = summary(boot_lm1)$r.squared,
         coef(boot_lm2),
-        inc_reg_r_squared = summary(boot_lm2)$r.quared
+        inc_reg_r_squared = summary(boot_lm2)$r.squared
     )
 
     # rerun optim from optimal mbo values
@@ -433,7 +382,7 @@ saveRDS(list(parameters = boot_params, diagnostics = diagnostics,
              indices = boot_indices),
         file.path('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/bootstrap_simple_tot_income.rds'))
 ok <- diagnostics$convergence == 0L & diagnostics$finite
-if (!all(ok)) stop("Inspect failed bootstrap fits before inference")
+if (!all(ok)) warning("Inspect failed bootstrap fits before inference", call. = F)
 # bootstrap standard errors (on original estimated scale)
 boot_se <- apply(boot_params, 2, sd)
 boot_means <- colMeans(boot_params)

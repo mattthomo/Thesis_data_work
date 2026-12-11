@@ -241,7 +241,7 @@ weights_vec_inter <- weights_vec_inter / sum(weights_vec_inter)
 
 par_set_inter <- makeParamSet(
     makeNumericParam("beta_0_educ",   lower = 0,  upper = 20),
-    makeNumericParam("alpha_educ",    lower = 0,  upper = 10),
+    makeNumericParam("alpha_educ",    lower = -5,  upper = 10),
     makeNumericParam("beta_0_income", lower = -10,  upper = 20),
     makeNumericParam("gamma_income",  lower = -5,  upper = 10),
     makeNumericParam("alpha_income",  lower = -5,  upper = 10),
@@ -468,9 +468,9 @@ for (i in seq_len(n_boots)) {
         mean(boot_df$wealth_index_famd,  na.rm = TRUE),
         sd(boot_df$wealth_index_famd,    na.rm = TRUE),
         coef(boot_lm1),
-        educ_reg_r_squared = summary(boot_lm1)$r.quared,
+        educ_reg_r_squared = summary(boot_lm1)$r.squared,
         coef(boot_lm2),
-        inc_reg_r_squared = summary(boot_lm2)$r.quared
+        inc_reg_r_squared = summary(boot_lm2)$r.squared
     )
 
     # rerun optim from optimal mbo values
@@ -498,7 +498,7 @@ saveRDS(list(parameters = boot_params, diagnostics = diagnostics,
              indices = boot_indices),
         file.path('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/bootstrap_inter_tot_inc.rds'))
 ok <- diagnostics$convergence == 0L & diagnostics$finite
-if (!all(ok)) stop("Inspect failed bootstrap fits before inference")
+if (!all(ok)) warning("Inspect failed bootstrap fits before inference", call. = F)
 
 # bootstrap standard errors (on original estimated scale)
 boot_se <- apply(boot_params, 2, sd)

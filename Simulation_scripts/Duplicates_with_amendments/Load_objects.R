@@ -65,3 +65,7 @@ target_values_controls_num <- readRDS(file = "./output/target_values_controls_nu
 target_values_controls_num_wages <- readRDS(file = "./output/target_values_controls_num_wages.rds")
 
 target_values_controls <- readRDS(file = "./output/target_values_controls.rds")
+
+# Load packages
+
+pacman::p_load(tidyverse, foreign, haven, estimatr, broom, kableExtra, FactoMineR, pcaMethods, missMDA, mlrMBO, maxLik, mlr, parallelMap)

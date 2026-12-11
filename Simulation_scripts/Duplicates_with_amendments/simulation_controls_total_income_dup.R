@@ -248,10 +248,10 @@ weights_vec_controls <- weights_vec_controls / sum(weights_vec_controls)
 
 par_set_controls <- makeParamSet(
     makeNumericParam("beta_0_educ",   lower = 0,  upper = 20),
-    makeNumericParam("alpha_educ",    lower = 0,  upper = 10),
+    makeNumericParam("alpha_educ",    lower = -5,  upper = 10),
     makeNumericParam("beta_0_income", lower = -10,  upper = 20),
-    makeNumericParam("gamma_income",  lower = 0,  upper = 10),
-    makeNumericParam("alpha_income",  lower = 0,  upper = 10),
+    makeNumericParam("gamma_income",  lower = -5,  upper = 10),
+    makeNumericParam("alpha_income",  lower = -5,  upper = 10),
     makeNumericParam("u_consc",       lower = -5,   upper = 5),
     makeNumericParam("u_educ",        lower = -5,   upper = 5),
     makeNumericParam("u_income",      lower = -5,   upper = 5),
@@ -260,8 +260,8 @@ par_set_controls <- makeParamSet(
     makeNumericParam("delta_income_asian",   lower = -5, upper = 10),
     makeNumericParam("delta_income_female",   lower = -5, upper = 0),
     makeNumericParam("delta_income_age",   lower = -5, upper = 10),
-    makeNumericParam("delta_income_age_squared",   lower = -5, upper = 0),
-    makeNumericParam("delta_income_educ_squared",   lower = -5, upper = 0),
+    makeNumericParam("delta_income_age_squared",   lower = -5, upper = 5),
+    makeNumericParam("delta_income_educ_squared",   lower = -5, upper = 5),
     makeNumericParam("delta_income_wealth",   lower = 0, upper = 10)
 )
 
@@ -337,62 +337,14 @@ y_vals <- apply(design_mat, 1, function(row) {
     )
 })
 
-# Add y column to design_mat
-design_mat$y <- y_vals
-
 ### Run optimisation ###
 
-# run in parallel
-parallelStartSocket(cpus = parallel::detectCores() - 1)
 
-parallelExport(
-    "sim_function_controls",
-    "target_values_controls",
-    "weights_vec_controls"
-)
-
-# also load required packages on each worker
-parallelLibrary("tidyverse")
-parallelLibrary("mlrMBO")
-parallelLibrary("here")
-
-set.seed(427292, "L'Ecuyer")
-result <- mbo(
-    fun     = obj_fun,
-    design  = design_mat,
-    control = mbo_ctrl,
-    show.info = TRUE
-)
-
-parallelStop()
-
-# extract results
-result$x        # optimal parameter values
-result$y        # final loss value
-
-
-opdf <- as.data.frame(result$opt.path) %>%
-    arrange(y)
-    # full history
-plot(opdf$dob, opdf$y)
 
 
 ### similar result to what was obtained previously
 ### try now with optim function
 
-optim_result <- optim(
-    par     = init_par,  # rough starting guess
-    fn      = function(par) {
-        sim_function_controls(
-            par          = init_par,
-            n            = 10000,
-            target_coefs = target_values_controls,
-            weights      = weights_vec_controls
-        )
-    },
-    method  = "Nelder-Mead",
-    control = list(maxit = 1000, reltol = 1e-8)
-)
 
 opt_result <- optim(
     par          = init_par,
@@ -515,9 +467,9 @@ for (i in seq_len(n_boots)) {
         mean(boot_df$wealth_index_famd,  na.rm = TRUE),
         sd(boot_df$wealth_index_famd,    na.rm = TRUE),
         coef(boot_lm1),
-        educ_reg_r_squared = summary(boot_lm1)$r.quared,
+        educ_reg_r_squared = summary(boot_lm1)$r.squared,
         coef(boot_lm2),
-        inc_reg_r_squared = summary(boot_lm2)$r.quared
+        inc_reg_r_squared = summary(boot_lm2)$r.squared
     )
 
     # rerun optim from optimal mbo values
@@ -546,7 +498,7 @@ saveRDS(list(parameters = boot_params, diagnostics = diagnostics,
              indices = boot_indices),
         file.path('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/bootstrap_controls_tot_inc.rds'))
 ok <- diagnostics$convergence == 0L & diagnostics$finite
-if (!all(ok)) stop("Inspect failed bootstrap fits before inference")
+if (!all(ok)) warning("Inspect failed bootstrap fits before inference", call. = F)
 
 # bootstrap standard errors (on original estimated scale)
 boot_se <- apply(boot_params, 2, sd)

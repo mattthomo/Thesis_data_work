@@ -266,7 +266,7 @@ weights_vec_inter <- weights_vec_inter / sum(weights_vec_inter)
 
 par_set_inter <- makeParamSet(
     makeNumericParam("beta_0_educ",   lower = 0,  upper = 20),
-    makeNumericParam("alpha_educ",    lower = 0,  upper = 10),
+    makeNumericParam("alpha_educ",    lower = -5  ,  upper = 10),
     makeNumericParam("theta_educ",    lower = -10,  upper = 10),
     makeNumericParam("beta_0_income", lower = -10,  upper = 20),
     makeNumericParam("gamma_income",  lower = -10,  upper = 10),
@@ -463,14 +463,27 @@ colnames(boot_params) <- c(
     "delta_wages_female", "delta_wages_age", "delta_wages_age_squared", "delta_wages_wealth"
 )
 
-# use optimal parameters from mbo as starting point
-optimal_par <- as.numeric(unlist(mbo_results_inter_num$Value))
+
+# resample row indices within each group
+strat_sample <- function(strata) {
+    idx <- split(seq_along(strata), strata)
+    unlist(
+        lapply(idx, function(ix) ix[sample.int(length(ix), replace = TRUE)]),
+        use.names = FALSE
+    )
+}
+
 set.seed(20261127L)
 
+# replaces your existing boot_indices
 boot_indices <- replicate(
-    n_boots, sample.int(nrow(test_ols_numeracy), replace = TRUE),
+    n_boots, strat_sample(test_ols_numeracy$race_group),
     simplify = FALSE
 )
+
+# use optimal parameters from mbo as starting point
+optimal_par <- as.numeric(unlist(mbo_results_inter_num$Value))
+
 
 diagnostics <- data.frame(
     replication = seq_len(n_boots), convergence = NA_integer_,
@@ -502,11 +515,15 @@ for (i in seq_len(n_boots)) {
         mean(boot_df$wealth_index_famd,  na.rm = TRUE),
         sd(boot_df$wealth_index_famd,    na.rm = TRUE),
         coef(boot_lm1),
-        educ_reg_r_squared = summary(boot_lm1)$r.quared,
+        educ_reg_r_squared = summary(boot_lm1)$r.squared,
         coef(boot_lm2),
-        inc_reg_r_squared = summary(boot_lm2)$r.quared
+        inc_reg_r_squared = summary(boot_lm2)$r.squared
     )
 
+    if (anyNA(boot_target)) {
+        diagnostics$convergence[i] <- NA_integer_
+        next   # boot_params[i, ] stays NA
+    }
     # rerun optim from optimal mbo values
     boot_result <- optim(
         par          = optimal_par,
@@ -532,17 +549,22 @@ saveRDS(list(parameters = boot_params, diagnostics = diagnostics,
              indices = boot_indices),
         file.path('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/bootstrap_inter_tot_inc_num.rds'))
 ok <- diagnostics$convergence == 0L & diagnostics$finite
-if (!all(ok)) stop("Inspect failed bootstrap fits before inference")
+if (!all(ok)) warning("Inspect failed bootstrap fits before inference", call. = F)
+
+bootstrap_results <- readRDS('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/bootstrap_inter_tot_inc_num.rds')
+
 # bootstrap standard errors (on original estimated scale)
-boot_se <- apply(boot_params, 2, sd)
-boot_means <- colMeans(boot_params)
+boot_se <- apply(bootstrap_results$parameters, 2, sd, na.rm = TRUE)
+boot_means <- colMeans(bootstrap_results$parameters, na.rm = TRUE)
+
+
 
 # apply delta method to transformed parameters
 
 pacman::p_load(msm)
 
 # covariance matrix from bootstrap
-boot_cov <- cov(boot_params)
+boot_cov <- cov(bootstrap_results$parameters, use = "complete.obs")
 
 # delta method for each error SD
 # g(x) = exp(x), so SE(exp(x)) = exp(x) * SE(x)

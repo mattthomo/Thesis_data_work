@@ -408,16 +408,16 @@ for (i in seq_len(n_boots)) {
         mean(boot_df$consc_flipped,      na.rm = TRUE),
         sd(boot_df$consc_flipped,        na.rm = TRUE),
         coef(boot_lm1),
-        educ_reg_r_squared = summary(boot_lm1)$r.quared,
+        educ_reg_r_squared = summary(boot_lm1)$r.squared,
         coef(boot_lm2),
-        inc_reg_r_squared = summary(boot_lm2)$r.quared
+        inc_reg_r_squared = summary(boot_lm2)$r.squared
     )
 
     # rerun optim from optimal mbo values
     boot_result <- optim(
         par          = optimal_par,
         fn           = sim_function_reg_wages,
-        n            = 10000,           # smaller n for speed
+        n            = 10000,
         target_coefs = boot_target,
         weights      = weights_vec,
         method       = "Nelder-Mead",
@@ -441,7 +441,8 @@ saveRDS(list(parameters = boot_params, diagnostics = diagnostics,
 ok <- diagnostics$convergence == 0L & diagnostics$finite
 if (!all(ok)) stop("Inspect failed bootstrap fits before inference")
 
-
+# save diagnostics for meeting
+write_rds(diagnostics, file = "./output/diagnostics_simple_wages.rds")
 # bootstrap standard errors (on original estimated scale)
 boot_se <- apply(boot_params, 2, sd)
 boot_means <- colMeans(boot_params)

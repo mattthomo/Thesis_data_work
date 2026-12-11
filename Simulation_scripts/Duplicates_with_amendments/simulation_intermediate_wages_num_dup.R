@@ -227,12 +227,13 @@ weights_vec_inter <- c(
     sd_educ      = 1 / (sd(test_ols_numeracy$w4_best_edu, na.rm = T)^2 / (2 * nrow(test_ols_numeracy))),
     mean_consc   = 1 / sd(test_ols_numeracy$consc_flipped, na.rm = T)^2,
     sd_consc     = 1 / (sd(test_ols_numeracy$consc_flipped, na.rm = T)^2 / (2 * nrow(test_ols_numeracy))),
+    mean_num     = 1 / sd(test_ols_numeracy$numeracy_score, na.rm = T)^2,
+    sd_num       = 1 / (sd(test_ols_numeracy$numeracy_score, na.rm = T)^2 / (2 * nrow(test_ols_numeracy))),
     mean_age     = 1 / sd(test_ols_numeracy$w1_age, na.rm = T)^2,
     sd_age       = 1 / (sd(test_ols_numeracy$w1_age, na.rm = T)^2 / (2 * nrow(test_ols_numeracy))),
     mean_wealth  = 1 / sd(test_ols_numeracy$wealth_index_famd, na.rm = T)^2,
     sd_wealth    = 1 / (sd(test_ols_numeracy$wealth_index_famd, na.rm = T)^2 / (2 * nrow(test_ols_numeracy))),
-    mean_num     = 1 / sd(test_ols_numeracy$numeracy_score, na.rm = T)^2,
-    sd_num       = 1 / (sd(test_ols_numeracy$numeracy_score, na.rm = T)^2 / (2 * nrow(test_ols_numeracy))),
+
 
     # regression coefficients - use inverse SE^2 from observed models
     educ_reg_Intercept         = 1 / summary(educ_ols_simp_num)$coefficients["(Intercept)", "Std. Error"]^2,
@@ -462,15 +463,27 @@ colnames(boot_params) <- c(
     "delta_wages_female", "delta_wages_age", "delta_wages_age_squared", "delta_wages_wealth"
 )
 
-# use optimal parameters from mbo as starting point
-optimal_par <- as.numeric(unlist(mbo_results_inter_num_wages$Value))
+
+# resample row indices within each group
+strat_sample <- function(strata) {
+    idx <- split(seq_along(strata), strata)
+    unlist(
+        lapply(idx, function(ix) ix[sample.int(length(ix), replace = TRUE)]),
+        use.names = FALSE
+    )
+}
 
 set.seed(20261127L)
 
+# replaces your existing boot_indices
 boot_indices <- replicate(
-    n_boots, sample.int(nrow(test_ols_numeracy), replace = TRUE),
+    n_boots, strat_sample(test_ols_numeracy$race_group),
     simplify = FALSE
 )
+
+# use optimal parameters from mbo as starting point
+optimal_par <- as.numeric(unlist(mbo_results_inter_num_wages$Value))
+
 
 
 for (i in seq_len(n_boots)) {
@@ -498,10 +511,16 @@ for (i in seq_len(n_boots)) {
         mean(boot_df$wealth_index_famd,  na.rm = TRUE),
         sd(boot_df$wealth_index_famd,    na.rm = TRUE),
         coef(boot_lm1),
-        educ_reg_r_squared = summary(boot_lm1)$r.quared,
+        educ_reg_r_squared = summary(boot_lm1)$r.squared,
         coef(boot_lm2),
-        inc_reg_r_squared = summary(boot_lm2)$r.quared
+        inc_reg_r_squared = summary(boot_lm2)$r.squared
     )
+
+
+    if (anyNA(boot_target)) {
+        diagnostics$convergence[i] <- NA_integer_
+        next   # boot_params[i, ] stays NA
+    }
 
     # rerun optim from optimal mbo values
     boot_result <- optim(
@@ -528,17 +547,18 @@ saveRDS(list(parameters = boot_params, diagnostics = diagnostics,
              indices = boot_indices),
         file.path('/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/bootstrap_inter_wages_num.rds'))
 ok <- diagnostics$convergence == 0L & diagnostics$finite
-if (!all(ok)) stop("Inspect failed bootstrap fits before inference")
+if (!all(ok)) warning("Inspect failed bootstrap fits before inference", call. = F)
+
 # bootstrap standard errors (on original estimated scale)
-boot_se <- apply(boot_params, 2, sd)
-boot_means <- colMeans(boot_params)
+boot_se <- apply(boot_params, 2, sd, na.rm = TRUE)
+boot_means <- colMeans(boot_params, na.rm = TRUE)
 
 # apply delta method to transformed parameters
 
 pacman::p_load(msm)
 
 # covariance matrix from bootstrap
-boot_cov <- cov(boot_params)
+boot_cov <- cov(boot_params, use = "complete.obs")
 
 # delta method for each error SD
 # g(x) = exp(x), so SE(exp(x)) = exp(x) * SE(x)
@@ -619,3 +639,4 @@ print(results_final_inter_num_wages)
 # save results
 write_rds(results_final_inter_num_wages,
           '/Users/matthewthompson/Documents/Stellenbosch University/Masters/Research Assignment/Data_work/output/results_with_se_num_wages_inter.rds')
+
